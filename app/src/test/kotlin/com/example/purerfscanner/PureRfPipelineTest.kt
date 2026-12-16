@@ -229,4 +229,19 @@ class PureRfPipelineTest {
         assertEquals(ConnectionRole.PRIMARY_SERVING, deduped.single().cells[0].raw.connectionRole)
         assertEquals(222, deduped.single().cells[1].raw.pciOrCode)
     }
+
+    @Test
+    fun uncertainAndUnknownLabels_matchUserFacingNaming() {
+        val engine = PureRfInferenceEngine()
+        // Shared B2 without PLMN -> CarrierGroup.MULTIPLE ("Uncertain")
+        val sharedB2 = sampleObs(slot = 0, rat = RatType.LTE, arfcn = 900, pci = 333, dbm = -95)
+        val res = engine.inferSingleCell(sharedB2)
+        assertEquals(CarrierGroup.MULTIPLE, res.primaryGroup)
+        assertEquals("Uncertain", res.primaryGroup.displayName)
+
+        // Unmapped PLMN 200-01 -> CarrierGroup.UNKNOWN ("Unknown")
+        val unknownPlmn = com.example.purerfscanner.rf.PlmnRegistry.resolve("200-01")!!
+        assertEquals(CarrierGroup.UNKNOWN, unknownPlmn.group)
+        assertEquals("Unknown", unknownPlmn.operatorName)
+    }
 }

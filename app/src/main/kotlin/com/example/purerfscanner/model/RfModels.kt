@@ -134,8 +134,8 @@ enum class InferenceTier(
     SHARED_CANDIDATES(
         tierNumber = 5,
         code = "SHARED_CANDIDATES",
-        shortBadge = "T5 SHARED",
-        title = "Tier 5 — Active Big-3 Shared Candidates"
+        shortBadge = "T5 UNCERTAIN",
+        title = "Tier 5 — Uncertain Shared Spectrum"
     ),
     UNRESOLVED_RF(
         tierNumber = 6,
@@ -165,8 +165,8 @@ enum class CarrierGroup(
     GRAIN_DIVESTED("Idle / Grain Mgmt (ex-Sprint 800)"),
     CBRS_SHARED("CBRS OnGo"),
     OTHER("Regional MNO"),
-    MULTIPLE("Shared Big-3 Candidates"),
-    UNKNOWN("Unresolved");
+    MULTIPLE("Uncertain"),
+    UNKNOWN("Unknown");
 
     fun canonicalBigThree(): CarrierGroup = this
 }

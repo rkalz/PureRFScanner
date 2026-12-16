@@ -163,7 +163,7 @@ object PlmnRegistry {
                 mvnoBrandingTokens.none { candidate.contains(it, ignoreCase = true) }
         }
         val inferredGroup = when {
-            cleanAlpha == null -> CarrierGroup.OTHER
+            cleanAlpha == null -> CarrierGroup.UNKNOWN
             cleanAlpha.contains("Verizon", ignoreCase = true) -> CarrierGroup.VERIZON
             cleanAlpha.contains("AT&T", ignoreCase = true) || cleanAlpha.contains("ATT", ignoreCase = true) -> CarrierGroup.ATT
             cleanAlpha.contains("T-Mobile", ignoreCase = true) ||
@@ -187,7 +187,7 @@ object PlmnRegistry {
             CarrierGroup.AST_SPACEMOBILE,
             CarrierGroup.ELVEO,
             CarrierGroup.GLOBALSTAR -> inferredGroup.displayName
-            else -> cleanAlpha ?: "PLMN $norm"
+            else -> cleanAlpha ?: "Unknown"
         }
         return PlmnInfo(
             plmn = norm,

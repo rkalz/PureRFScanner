@@ -189,13 +189,13 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
 
         scanActive = true
         activePhaseNum = 1
-        activeStageShortLabel = "All EUTRAN Bands (AT&T / VZW / TMO / AST)"
-        statusHeadline = "Phase 1/$TOTAL_UNIFIED_PHASES: Starting Unified MNO + NTN Hardware Sweep..."
+        activeStageShortLabel = "Targeted AT&T / Verizon LTE Bands"
+        statusHeadline = "Phase 1/$TOTAL_UNIFIED_PHASES: Starting Targeted Non-Camped MNO + NTN Sweep..."
         callbackHandler.post {
             if (sweepGeneration != gen) return@post
             ensureShellLocationGrantsForUnrestrictedScan()
             appendTrace("UnifiedStart(sub=$resolvedSubId,in=$subId,$shellPermDiag)")
-            launchDirectBinderStage(iTelephony, resolvedSubId, "p1_single_lte_all", gen)
+            launchDirectBinderStage(iTelephony, resolvedSubId, "p1_lte_foreign_excl", gen)
         }
         return "STARTED: Unified MNO + NTN Hardware Sweep"
     }
@@ -774,67 +774,73 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
     private fun buildUnifiedAllSpectrumDag(): Map<String, RilStage> {
         val emptyChannels = intArrayOf()
 
-        val lteAllHardwareBands = RadioAccessSpecifier(
-            AccessNetworkConstants.AccessNetworkType.EUTRAN,
-            null,
-            null
-        )
-        val nrAllHardwareBands = RadioAccessSpecifier(
-            AccessNetworkConstants.AccessNetworkType.NGRAN,
-            null,
-            null
-        )
-
-        val lteCore8 = RadioAccessSpecifier(
+        val lteForeignExcl = RadioAccessSpecifier(
             AccessNetworkConstants.AccessNetworkType.EUTRAN,
             intArrayOf(
-                AccessNetworkConstants.EutranBand.BAND_2,
-                AccessNetworkConstants.EutranBand.BAND_5,
-                AccessNetworkConstants.EutranBand.BAND_12,
                 AccessNetworkConstants.EutranBand.BAND_13,
                 AccessNetworkConstants.EutranBand.BAND_14,
-                AccessNetworkConstants.EutranBand.BAND_25,
-                AccessNetworkConstants.EutranBand.BAND_66,
-                AccessNetworkConstants.EutranBand.BAND_71
-            ),
-            emptyChannels
-        )
-        val lteExt6 = RadioAccessSpecifier(
-            AccessNetworkConstants.AccessNetworkType.EUTRAN,
-            intArrayOf(
-                AccessNetworkConstants.EutranBand.BAND_4,
                 AccessNetworkConstants.EutranBand.BAND_17,
-                AccessNetworkConstants.EutranBand.BAND_23,
                 AccessNetworkConstants.EutranBand.BAND_30,
-                AccessNetworkConstants.EutranBand.BAND_41,
+                AccessNetworkConstants.EutranBand.BAND_5,
                 AccessNetworkConstants.EutranBand.BAND_48
             ),
             emptyChannels
         )
-        val nrCoreWithN70 = RadioAccessSpecifier(
-            AccessNetworkConstants.AccessNetworkType.NGRAN,
+        val lteForeignSafe = RadioAccessSpecifier(
+            AccessNetworkConstants.AccessNetworkType.EUTRAN,
             intArrayOf(
-                AccessNetworkConstants.NgranBands.BAND_2,
-                AccessNetworkConstants.NgranBands.BAND_5,
-                AccessNetworkConstants.NgranBands.BAND_25,
-                AccessNetworkConstants.NgranBands.BAND_41,
-                AccessNetworkConstants.NgranBands.BAND_66,
-                AccessNetworkConstants.NgranBands.BAND_70,
-                AccessNetworkConstants.NgranBands.BAND_71,
-                AccessNetworkConstants.NgranBands.BAND_77
+                AccessNetworkConstants.EutranBand.BAND_13,
+                AccessNetworkConstants.EutranBand.BAND_14,
+                AccessNetworkConstants.EutranBand.BAND_5,
+                AccessNetworkConstants.EutranBand.BAND_66,
+                AccessNetworkConstants.EutranBand.BAND_2
             ),
             emptyChannels
         )
-        val nrSafeCore7 = RadioAccessSpecifier(
+        val lteSharedUs = RadioAccessSpecifier(
+            AccessNetworkConstants.AccessNetworkType.EUTRAN,
+            intArrayOf(
+                AccessNetworkConstants.EutranBand.BAND_2,
+                AccessNetworkConstants.EutranBand.BAND_66,
+                AccessNetworkConstants.EutranBand.BAND_4,
+                AccessNetworkConstants.EutranBand.BAND_12
+            ),
+            emptyChannels
+        )
+        val nrForeignExcl = RadioAccessSpecifier(
             AccessNetworkConstants.AccessNetworkType.NGRAN,
             intArrayOf(
-                AccessNetworkConstants.NgranBands.BAND_2,
+                AccessNetworkConstants.NgranBands.BAND_77,
                 AccessNetworkConstants.NgranBands.BAND_5,
-                AccessNetworkConstants.NgranBands.BAND_25,
+                AccessNetworkConstants.NgranBands.BAND_2,
+                AccessNetworkConstants.NgranBands.BAND_66
+            ),
+            emptyChannels
+        )
+        val nrForeignSafe = RadioAccessSpecifier(
+            AccessNetworkConstants.AccessNetworkType.NGRAN,
+            intArrayOf(
+                AccessNetworkConstants.NgranBands.BAND_77,
+                AccessNetworkConstants.NgranBands.BAND_5,
+                AccessNetworkConstants.NgranBands.BAND_66
+            ),
+            emptyChannels
+        )
+        val lteHomeUs = RadioAccessSpecifier(
+            AccessNetworkConstants.AccessNetworkType.EUTRAN,
+            intArrayOf(
+                AccessNetworkConstants.EutranBand.BAND_25,
+                AccessNetworkConstants.EutranBand.BAND_41,
+                AccessNetworkConstants.EutranBand.BAND_71
+            ),
+            emptyChannels
+        )
+        val nrHomeUs = RadioAccessSpecifier(
+            AccessNetworkConstants.AccessNetworkType.NGRAN,
+            intArrayOf(
                 AccessNetworkConstants.NgranBands.BAND_41,
-                AccessNetworkConstants.NgranBands.BAND_66,
                 AccessNetworkConstants.NgranBands.BAND_71,
-                AccessNetworkConstants.NgranBands.BAND_77
+                AccessNetworkConstants.NgranBands.BAND_25
             ),
             emptyChannels
         )
@@ -872,76 +878,76 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
         )
 
         val stages = listOf(
-            // PHASE 1: All Physical Terrestrial MNOs + In-Band SCS (AT&T, Verizon, T-Mobile, AST SpaceMobile B5/n5, Elveo MNO bands)
+            // PHASE 1: Targeted US-Band Sweeps (Prioritize Non-Camped AT&T & Verizon First, then Shared US, then Home Tail)
             RilStage(
-                id = "p1_single_lte_all",
-                shortTag = "LTEAll",
+                id = "p1_lte_foreign_excl",
+                shortTag = "LTE_AV",
                 phaseNum = 1,
-                shortLabel = "All EUTRAN Bands (AT&T / VZW / TMO / AST)",
-                label = "All Hardware EUTRAN Bands (incl. B5 AST SCS & B25 Starlink)",
-                specifiers = arrayOf(lteAllHardwareBands),
-                maxSearchSec = 75,
-                earlyAdvanceAfterSec = 50,
-                onCompleteId = "p1_single_nr_all",
-                onErrorId = "p1_exp_lte_core8"
-            ),
-            RilStage(
-                id = "p1_single_nr_all",
-                shortTag = "NRAll",
-                phaseNum = 1,
-                shortLabel = "All NGRAN 5G Bands (n5–n77 + NR_NTN)",
-                label = "All Hardware NGRAN 5G Bands (n71 / n5 / n25 / n41 / n66 / n70 / n77)",
-                specifiers = arrayOf(nrAllHardwareBands),
-                maxSearchSec = 75,
-                earlyAdvanceAfterSec = 55,
-                onCompleteId = "p2_starlink_b25_ch",
-                onErrorId = "p1_exp_nr_core8"
-            ),
-            RilStage(
-                id = "p1_exp_lte_core8",
-                shortTag = "LTE8A",
-                phaseNum = 1,
-                shortLabel = "Core EUTRAN Bands (B2–B71)",
-                label = "Core EUTRAN Bands (B2/B5/B12/B13/B14/B25/B66/B71)",
-                specifiers = arrayOf(lteCore8),
+                shortLabel = "Targeted AT&T / Verizon LTE (B13/14/17/29/30/5/48)",
+                label = "Targeted AT&T / Verizon Exclusive LTE Bands",
+                specifiers = arrayOf(lteForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 35,
-                onCompleteId = "p1_exp_lte_ext6",
-                onErrorId = "p1_exp_nr_core8"
+                earlyAdvanceAfterSec = 28,
+                onCompleteId = "p1_lte_shared_us",
+                onErrorId = "p1_lte_foreign_safe"
             ),
             RilStage(
-                id = "p1_exp_lte_ext6",
-                shortTag = "LTE6B",
+                id = "p1_lte_foreign_safe",
+                shortTag = "LTE_AVS",
                 phaseNum = 1,
-                shortLabel = "Mid/CBRS/S-Band EUTRAN (B4–B48)",
-                label = "Capacity & S-Band EUTRAN (B4/B17/B23/B30/B41/B48)",
-                specifiers = arrayOf(lteExt6),
+                shortLabel = "Core AT&T / Verizon LTE (B13/14/5/66/2)",
+                label = "Core AT&T / Verizon LTE Fallback Bands",
+                specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 30,
-                onCompleteId = "p1_single_nr_all",
-                onErrorId = "p1_single_nr_all"
+                earlyAdvanceAfterSec = 25,
+                onCompleteId = "p1_nr_foreign_excl",
+                onErrorId = "p1_nr_foreign_excl"
             ),
             RilStage(
-                id = "p1_exp_nr_core8",
-                shortTag = "NR8",
+                id = "p1_lte_shared_us",
+                shortTag = "LTE_Shr",
                 phaseNum = 1,
-                shortLabel = "All-MNO NGRAN Bands (n2–n77)",
-                label = "NGRAN MNO + n70 Bands (n2/n5/n25/n41/n66/n70/n71/n77)",
-                specifiers = arrayOf(nrCoreWithN70),
+                shortLabel = "Shared US LTE Bands (B2/B66/B4/B12)",
+                label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
+                specifiers = arrayOf(lteSharedUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 40,
-                onCompleteId = "p2_starlink_b25_ch",
-                onErrorId = "p1_exp_nr_safe7"
+                earlyAdvanceAfterSec = 25,
+                onCompleteId = "p1_nr_foreign_excl",
+                onErrorId = "p1_nr_foreign_excl"
             ),
             RilStage(
-                id = "p1_exp_nr_safe7",
-                shortTag = "NR7Safe",
+                id = "p1_nr_foreign_excl",
+                shortTag = "NR_AV",
                 phaseNum = 1,
-                shortLabel = "Terrestrial NGRAN Bands (n2–n77)",
-                label = "NGRAN Terrestrial Core Bands (n2/n5/n25/n41/n66/n71/n77)",
-                specifiers = arrayOf(nrSafeCore7),
+                shortLabel = "Targeted AT&T / Verizon 5G NR (n77/n5/n2/n66)",
+                label = "Targeted AT&T / Verizon 5G NR Bands (n77 DoD+C-Band / n5 / n2 / n66)",
+                specifiers = arrayOf(nrForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 40,
+                earlyAdvanceAfterSec = 32,
+                onCompleteId = "p1_us_home_tail",
+                onErrorId = "p1_nr_foreign_safe"
+            ),
+            RilStage(
+                id = "p1_nr_foreign_safe",
+                shortTag = "NR_AVS",
+                phaseNum = 1,
+                shortLabel = "Core AT&T / Verizon 5G NR (n77/n5/n66)",
+                label = "Core AT&T / Verizon 5G NR Fallback Bands",
+                specifiers = arrayOf(nrForeignSafe),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 28,
+                onCompleteId = "p1_us_home_tail",
+                onErrorId = "p1_us_home_tail"
+            ),
+            RilStage(
+                id = "p1_us_home_tail",
+                shortTag = "US_Home",
+                phaseNum = 1,
+                shortLabel = "Remaining US Bands (B25/B41/B71 + n41/n71/n25)",
+                label = "Remaining US Bands (B25 / B41 / B71 + n41 / n71 / n25)",
+                specifiers = arrayOf(lteHomeUs, nrHomeUs),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 18,
                 onCompleteId = "p2_starlink_b25_ch",
                 onErrorId = "p2_starlink_b25_ch"
             ),
