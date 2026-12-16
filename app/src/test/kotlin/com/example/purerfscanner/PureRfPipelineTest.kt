@@ -129,7 +129,8 @@ class PureRfPipelineTest {
 
         val n70 = engine.inferSingleCell(sampleObs(rat = RatType.NR, arfcn = 401500))
         assertEquals(InferenceTier.SPECTRUM_EXCLUSIVE, n70.tier)
-        assertEquals(CarrierGroup.SPACEX_STARLINK, n70.primaryGroup)
+        assertEquals(CarrierGroup.STARLINK, n70.primaryGroup)
+        assertEquals("Starlink", n70.headlineCarrier)
 
         val skyloLBand = engine.inferSingleCell(sampleObs(rat = RatType.LTE, arfcn = 228841))
         assertEquals(InferenceTier.SPECTRUM_EXCLUSIVE, skyloLBand.tier)
@@ -183,17 +184,30 @@ class PureRfPipelineTest {
     fun multiConstellationNtnPlmnsAndAndroidNtnEnumsResolveCleanly() {
         val engine = PureRfInferenceEngine()
 
-        val starlink = sampleObs(mcc = "310", mnc = "830", arfcn = 8665, bwKhz = 5000, dbm = -119, signalLevel = 1, isNtn = true, ntTech = AndroidNtRadioTechnology.EMTC_NTN)
+        val starlinkMain = sampleObs(mcc = "310", mnc = "830", arfcn = 8665, pci = 391, bwKhz = 5000, dbm = -119, signalLevel = 1, isNtn = true, ntTech = AndroidNtRadioTechnology.EMTC_NTN)
+        val starlinkTxt911 = sampleObs(mcc = "312", mnc = "190", arfcn = 8665, pci = 121, bwKhz = 5000, dbm = -119, signalLevel = 1, isNtn = true, ntTech = AndroidNtRadioTechnology.EMTC_NTN)
         val skylo = sampleObs(mcc = "901", mnc = "98", arfcn = 228841, dbm = -124, signalLevel = 2, isNtn = true, ntTech = AndroidNtRadioTechnology.NB_IOT_NTN)
         val ast = sampleObs(rat = RatType.NR, mcc = "901", mnc = "57", arfcn = 174770, dbm = -115, signalLevel = 2, isNtn = true, ntTech = AndroidNtRadioTechnology.NR_NTN)
         val elveo = sampleObs(mcc = "314", mnc = "590", arfcn = 7550, dbm = -118, signalLevel = 1, isNtn = true, ntTech = AndroidNtRadioTechnology.EMTC_NTN)
 
-        val batch = engine.processScanBatch(listOf(starlink, skylo, ast, elveo))
-        assertEquals(CarrierGroup.SPACEX_STARLINK, batch.first { it.raw.mnc == "830" }.inference.primaryGroup)
-        assertEquals(AndroidNtnSignalStrengthLevel.POOR, batch.first { it.raw.mnc == "830" }.raw.ntnSignalStrengthLevel)
+        val batch = engine.processScanBatch(listOf(starlinkMain, starlinkTxt911, skylo, ast, elveo))
+        val mainResolved = batch.first { it.raw.mnc == "830" }
+        val txt911Resolved = batch.first { it.raw.mnc == "190" }
+        assertEquals(CarrierGroup.STARLINK, mainResolved.inference.primaryGroup)
+        assertEquals("Starlink", mainResolved.inference.headlineCarrier)
+        assertEquals(AndroidNtnSignalStrengthLevel.POOR, mainResolved.raw.ntnSignalStrengthLevel)
+        assertEquals(CarrierGroup.STARLINK, txt911Resolved.inference.primaryGroup)
+        assertEquals("Starlink", txt911Resolved.inference.headlineCarrier)
+        assertTrue(PlmnRegistry.isKnownSatellitePlmn("312-190"))
+        assertTrue(PlmnRegistry.isKnownSatellitePlmn("316-100"))
+        assertEquals(
+            AndroidNtRadioTechnology.EMTC_NTN,
+            CellInfoMapper.classifyNtnTechnology("312", "190", RatType.LTE, 8665, listOf(25), false)
+        )
         assertEquals(CarrierGroup.SKYLO, batch.first { it.raw.mnc == "98" }.inference.primaryGroup)
         assertEquals("NT_RADIO_TECHNOLOGY_NB_IOT_NTN", batch.first { it.raw.mnc == "98" }.raw.ntRadioTechnology?.constantName)
         assertEquals(CarrierGroup.AST_SPACEMOBILE, batch.first { it.raw.mnc == "57" }.inference.primaryGroup)
+        assertEquals(CarrierGroup.AST_SPACEMOBILE, PlmnRegistry.resolve("316-070")?.group)
         assertEquals(CarrierGroup.ELVEO, batch.first { it.raw.mnc == "590" }.inference.primaryGroup)
         assertEquals(
             AndroidNtRadioTechnology.NR_NTN,
@@ -401,8 +415,21 @@ class PureRfPipelineTest {
         assertEquals(1, filterAntennaCells(cells, simFilter = SimFilter.SIM_1).size)
         assertEquals(1, filterAntennaCells(cells, roleFilter = RoleFilter.SERVING).size)
 
-        val report = RfReportFormatter.format(PureRfUiState(allCells = cells, scanCount = 1), "2.8.0")
-        assertTrue(report.contains("Pure-RF Scanner v2.8.0"))
+        val report = RfReportFormatter.format(PureRfUiState(allCells = cells, scanCount = 1), "2.8.1")
+        assertTrue(report.contains("Pure-RF Scanner v2.8.1"))
         assertFalse(report.contains("DEMO"))
+    }
+
+    @Test
+    fun resolveSimDataRatLabel_distinguishes5gSaNsaAndLte5gUli() {
+        val ltePrimary = sampleObs(rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 66786)
+        val nrSecondary = sampleObs(rat = RatType.NR, role = ConnectionRole.SECONDARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000)
+        val nrPrimary = sampleObs(rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000)
+
+        // 13 = NETWORK_TYPE_LTE, 20 = NETWORK_TYPE_NR
+        assertEquals("5G SA", CellInfoMapper.resolveSimDataRatLabel(20, "nrState=NONE", listOf(nrPrimary)))
+        assertEquals("5G NSA", CellInfoMapper.resolveSimDataRatLabel(13, "nrState=CONNECTED", listOf(ltePrimary, nrSecondary)))
+        assertEquals("LTE (5G ULI)", CellInfoMapper.resolveSimDataRatLabel(13, "mNrFrequencyRange=0, nrState=NOT_RESTRICTED", listOf(ltePrimary)))
+        assertEquals("LTE", CellInfoMapper.resolveSimDataRatLabel(13, "nrState=NONE", listOf(ltePrimary)))
     }
 }

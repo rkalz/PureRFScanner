@@ -81,6 +81,54 @@ object CellInfoMapper {
         }
     }
 
+    /**
+     * Resolves a truthful baseband data RAT label (`5G SA`, `5G NSA`, `LTE (5G ULI)`, `LTE`)
+     * by combining `TelephonyManager.getDataNetworkType()`, `ServiceState` `nrState`, and live
+     * serving `CellInfo` RATs—exposing when Android's status bar shows `5G` purely from
+     * LTE `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED` / `RESTRICTED`) without an NR carrier.
+     */
+    internal fun resolveSimDataRatLabel(
+        dataNetworkType: Int,
+        serviceStateText: String?,
+        observations: List<RawCellObservation>
+    ): String {
+        if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) {
+            return "Wi-Fi Calling (IWLAN)"
+        }
+        val serving = observations.filter { it.isServingOrRegistered }
+        val hasPrimaryNr = serving.any { it.rat == RatType.NR && it.connectionRole == ConnectionRole.PRIMARY_SERVING }
+        val hasAnyNr = serving.any { it.rat == RatType.NR }
+        val hasServingLte = serving.any { it.rat == RatType.LTE }
+
+        val nrConnected = serviceStateText?.contains("nrState=CONNECTED", ignoreCase = true) == true
+        val nrUliOnly = !nrConnected && serviceStateText != null && (
+            serviceStateText.contains("nrState=NOT_RESTRICTED", ignoreCase = true) ||
+                serviceStateText.contains("nrState=RESTRICTED", ignoreCase = true)
+            )
+
+        return when {
+            hasPrimaryNr || (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && !hasServingLte) ->
+                "5G SA"
+            (hasServingLte && hasAnyNr) || (hasServingLte && nrConnected) ||
+                (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && hasServingLte) ->
+                "5G NSA"
+            (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE || hasServingLte) && nrUliOnly ->
+                "LTE (5G ULI)"
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE || hasServingLte ->
+                "LTE"
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSPAP ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSPA ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSDPA ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_UMTS ->
+                "WCDMA / HSPA+"
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_EDGE ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GPRS ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GSM ->
+                "GSM / EDGE"
+            else -> "Idle / Standby"
+        }
+    }
+
     internal fun classifyNtnTechnology(
         mcc: String?,
         mnc: String?,

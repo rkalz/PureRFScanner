@@ -31,7 +31,7 @@ object RfColors {
         CarrierGroup.VERIZON -> Color(0xFFEF4444)
         CarrierGroup.ATT -> Color(0xFF38BDF8)
         CarrierGroup.TMOBILE -> Color(0xFFEC4899)
-        CarrierGroup.SPACEX_STARLINK -> Color(0xFFA855F7)
+        CarrierGroup.STARLINK -> Color(0xFFA855F7)
         CarrierGroup.SKYLO -> Color(0xFF14B8A6)
         CarrierGroup.AST_SPACEMOBILE -> Color(0xFF3B82F6)
         CarrierGroup.ELVEO -> Color(0xFFF59E0B)

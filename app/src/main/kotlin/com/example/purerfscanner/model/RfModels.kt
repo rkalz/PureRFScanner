@@ -86,7 +86,7 @@ enum class CarrierGroup(
     VERIZON("Verizon", canonicalPlmn = "311-480", isBigThree = true),
     ATT("AT&T", canonicalPlmn = "310-410", isBigThree = true),
     TMOBILE("T-Mobile", canonicalPlmn = "310-260", isBigThree = true),
-    SPACEX_STARLINK("SpaceX Starlink", canonicalPlmn = "310-830", isSatelliteNtnOperator = true),
+    STARLINK("Starlink", canonicalPlmn = "310-830", isSatelliteNtnOperator = true),
     SKYLO("Skylo NTN", canonicalPlmn = "901-98", isSatelliteNtnOperator = true),
     AST_SPACEMOBILE("AST SpaceMobile", canonicalPlmn = "901-57", isSatelliteNtnOperator = true),
     ELVEO("Elveo Mobile", canonicalPlmn = "314-590", isSatelliteNtnOperator = true),

@@ -45,10 +45,11 @@ internal fun buildTelemetryRows(cell: ResolvedAntennaCell): List<Pair<String, St
         add("Extra PLMNs" to inf.mocnPlmns.joinToString(", "))
     }
     if (raw.rsrqDb != null || raw.sinrDb != null) {
-        val quality = listOfNotNull(
-            raw.rsrqDb?.let { "RSRQ $it dB" },
-            raw.sinrDb?.let { "SINR $it dB" }
-        ).joinToString(" · ")
+        val quality = when {
+            raw.rsrqDb != null && raw.sinrDb != null -> "RSRQ ${raw.rsrqDb} · SINR ${raw.sinrDb} dB"
+            raw.rsrqDb != null -> "RSRQ ${raw.rsrqDb} dB"
+            else -> "SINR ${raw.sinrDb} dB"
+        }
         add("Quality" to quality)
     }
     raw.timingAdvance?.let { ta ->

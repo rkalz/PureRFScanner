@@ -158,7 +158,8 @@ class DualSimCellScanner(private val context: Context) {
         val tm = target.telephonyManager
         val simPlmn = PlmnRegistry.normalize(target.explicitSimPlmn ?: tm.simOperator)
         val netPlmn = PlmnRegistry.normalize(tm.networkOperator)
-        val modemNtn = runCatching { tm.serviceState?.isUsingNonTerrestrialNetwork ?: false }.getOrDefault(false)
+        val serviceState = runCatching { tm.serviceState }.getOrNull()
+        val modemNtn = runCatching { serviceState?.isUsingNonTerrestrialNetwork ?: false }.getOrDefault(false)
 
         val infraName = PlmnRegistry.resolve(netPlmn)?.operatorName
             ?: PlmnRegistry.resolve(simPlmn)?.operatorName
@@ -181,6 +182,7 @@ class DualSimCellScanner(private val context: Context) {
         }
 
         val servingCount = mapped.count { it.connectionRole != ConnectionRole.NEIGHBOR }
+        val dataNetType = runCatching { tm.dataNetworkType }.getOrDefault(0)
         val snapshot = SimSubscriptionSnapshot(
             subscriptionId = target.subscriptionId,
             simSlotIndex = target.slotIndex,
@@ -188,7 +190,7 @@ class DualSimCellScanner(private val context: Context) {
             simPlmn = simPlmn,
             networkPlmn = netPlmn,
             networkOperatorName = infraName,
-            dataRatLabel = networkTypeLabel(runCatching { tm.dataNetworkType }.getOrDefault(0)),
+            dataRatLabel = CellInfoMapper.resolveSimDataRatLabel(dataNetType, serviceState?.toString(), mapped),
             selectionState = querySelectionState(tm),
             servingCount = servingCount,
             neighborCount = mapped.size - servingCount,
@@ -300,19 +302,5 @@ class DualSimCellScanner(private val context: Context) {
             .getOrDefault(TelephonyManager.NETWORK_SELECTION_MODE_UNKNOWN)
         val manualFlag = runCatching { tm.serviceState?.isManualSelection }.getOrNull()
         return ScanModeEvaluator.mapAndroidSelectionMode(mode, manualFlag)
-    }
-
-    private fun networkTypeLabel(type: Int): String = when (type) {
-        TelephonyManager.NETWORK_TYPE_NR -> "5G NR"
-        TelephonyManager.NETWORK_TYPE_LTE -> "LTE"
-        TelephonyManager.NETWORK_TYPE_HSPAP,
-        TelephonyManager.NETWORK_TYPE_HSPA,
-        TelephonyManager.NETWORK_TYPE_HSDPA,
-        TelephonyManager.NETWORK_TYPE_UMTS -> "WCDMA / HSPA+"
-        TelephonyManager.NETWORK_TYPE_EDGE,
-        TelephonyManager.NETWORK_TYPE_GPRS,
-        TelephonyManager.NETWORK_TYPE_GSM -> "GSM / EDGE"
-        TelephonyManager.NETWORK_TYPE_IWLAN -> "Wi-Fi Calling (IWLAN)"
-        else -> "Idle / Standby"
     }
 }
