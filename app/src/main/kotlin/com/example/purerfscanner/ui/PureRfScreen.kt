@@ -218,8 +218,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
 
             val groupedMnoCells = groupAndSortAntennae(
                 cells = filteredCells,
-                subscriptions = state.subscriptions,
-                dedupeAggregatedSectors = state.deduplicateAggregatedSectors
+                subscriptions = state.subscriptions
             )
             for (group in groupedMnoCells) {
                 val isGroupExpanded = group.carrierGroup in expandedMnoGroups

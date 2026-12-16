@@ -414,7 +414,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
     private fun handleTelephonyScanMessage(msg: Message) {
         val gen = sweepGeneration
         val scanId = msg.arg2
-        if (activeScanId != INVALID_SCAN_ID && scanId != activeScanId) {
+        if (activeScanId == INVALID_SCAN_ID || scanId != activeScanId) {
             appendTrace("IgnMsg(what=${msg.what},id=$scanId!=act=$activeScanId)")
             return
         }
@@ -901,11 +901,11 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_lte_foreign_excl",
                 shortTag = "LTE_AV",
                 phaseNum = 1,
-                shortLabel = "Targeted AT&T / Verizon LTE (B13/14/17/29/30/5/48)",
+                shortLabel = "Targeted AT&T / Verizon LTE (B13/14/17/30/5/48)",
                 label = "Targeted AT&T / Verizon Exclusive LTE Bands",
                 specifiers = arrayOf(lteForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 28,
+                earlyAdvanceAfterSec = 18,
                 onCompleteId = "p1_lte_shared_us",
                 onErrorId = "p1_lte_foreign_safe"
             ),
@@ -917,7 +917,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core AT&T / Verizon LTE Fallback Bands",
                 specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 25,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_nr_foreign_excl",
                 onErrorId = "p1_nr_foreign_excl"
             ),
@@ -929,7 +929,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
                 specifiers = arrayOf(lteSharedUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 25,
+                earlyAdvanceAfterSec = 15,
                 onCompleteId = "p1_nr_foreign_excl",
                 onErrorId = "p1_nr_foreign_excl"
             ),
@@ -941,7 +941,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Targeted AT&T / Verizon 5G NR Bands (n77 DoD+C-Band / n5 / n2 / n66)",
                 specifiers = arrayOf(nrForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 32,
+                earlyAdvanceAfterSec = 22,
                 onCompleteId = "p1_us_home_tail",
                 onErrorId = "p1_nr_foreign_safe"
             ),
@@ -953,7 +953,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core AT&T / Verizon 5G NR Fallback Bands",
                 specifiers = arrayOf(nrForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 28,
+                earlyAdvanceAfterSec = 18,
                 onCompleteId = "p1_us_home_tail",
                 onErrorId = "p1_us_home_tail"
             ),
@@ -965,7 +965,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Remaining US Bands (B25 / B41 / B71 + n41 / n71 / n25)",
                 specifiers = arrayOf(lteHomeUs, nrHomeUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 12,
                 onCompleteId = "p2_starlink_b25_ch",
                 onErrorId = "p2_starlink_b25_ch"
             ),

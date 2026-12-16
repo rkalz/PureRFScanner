@@ -51,8 +51,7 @@ data class MnoAntennaGroup(
 
 fun groupAndSortAntennae(
     cells: List<ResolvedAntennaCell>,
-    subscriptions: List<SimSubscriptionSnapshot> = emptyList(),
-    dedupeAggregatedSectors: Boolean = true
+    subscriptions: List<SimSubscriptionSnapshot> = emptyList()
 ): List<MnoAntennaGroup> {
     if (cells.isEmpty()) return emptyList()
 
@@ -79,20 +78,11 @@ fun groupAndSortAntennae(
                     { cell -> cell.raw.pciOrCode ?: Int.MAX_VALUE }
                 )
             )
-            val finalCells = if (dedupeAggregatedSectors) {
-                val seenPcis = HashSet<Int>()
-                sortedCells.filter { cell ->
-                    val pci = cell.raw.pciOrCode
-                    pci == null || seenPcis.add(pci)
-                }
-            } else {
-                sortedCells
-            }
-            val isConnected = finalCells.any {
+            val isConnected = sortedCells.any {
                 it.raw.connectionRole != ConnectionRole.NEIGHBOR || it.raw.isRegistered
             } || (group in subscriptionConnectedGroups)
-            val strongestDbm = finalCells.mapNotNull { it.raw.primaryDbm }.maxOrNull()
-            val connectedDbm = finalCells.firstOrNull {
+            val strongestDbm = sortedCells.mapNotNull { it.raw.primaryDbm }.maxOrNull()
+            val connectedDbm = sortedCells.firstOrNull {
                 (it.raw.connectionRole != ConnectionRole.NEIGHBOR || it.raw.isRegistered) &&
                     it.raw.primaryDbm != null
             }?.raw?.primaryDbm
@@ -104,7 +94,7 @@ fun groupAndSortAntennae(
                 isConnected = isConnected,
                 strongestDbm = strongestDbm,
                 headerDbm = headerDbm,
-                cells = finalCells
+                cells = sortedCells
             )
         }
         .sortedWith(
@@ -134,7 +124,6 @@ data class PureRfUiState(
     val ratFilter: RatType? = null,
     val tierFilter: InferenceTier? = null,
     val deduplicateCrossSimTwins: Boolean = false,
-    val deduplicateAggregatedSectors: Boolean = true,
     val continuousScanEnabled: Boolean = false,
     val shizuku: ShizukuUiSnapshot = ShizukuUiSnapshot()
 )
@@ -422,11 +411,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleDeduplicate() = _uiState.update {
-        val next = !it.deduplicateAggregatedSectors
-        it.copy(
-            deduplicateCrossSimTwins = next,
-            deduplicateAggregatedSectors = next
-        )
+        it.copy(deduplicateCrossSimTwins = !it.deduplicateCrossSimTwins)
     }
 
     fun toggleContinuousScan() {
@@ -442,7 +427,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.5) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.6) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")

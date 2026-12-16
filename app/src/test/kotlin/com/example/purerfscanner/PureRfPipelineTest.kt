@@ -215,7 +215,7 @@ class PureRfPipelineTest {
     }
 
     @Test
-    fun dedupeAggregatedSectors_collapsesSamePciBandsWithinMnoKeepingPrimary() {
+    fun groupAndSortAntennae_preservesAllBandsForSamePciWithinMno() {
         val engine = PureRfInferenceEngine()
         val pcellB66 = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 66786, pci = 120, dbm = -91)
         val scellB2 = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.SECONDARY_SERVING, mcc = "310", mnc = "260", arfcn = 900, pci = 120, dbm = -87)
@@ -223,11 +223,10 @@ class PureRfPipelineTest {
         val otherTower = sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR, mcc = "310", mnc = "260", arfcn = 505000, pci = 222, dbm = -98)
 
         val batch = engine.processScanBatch(listOf(scellB2, scellN41, pcellB66, otherTower))
-        val deduped = groupAndSortAntennae(batch, dedupeAggregatedSectors = true)
-        assertEquals(2, deduped.single().cells.size)
-        assertEquals(120, deduped.single().cells[0].raw.pciOrCode)
-        assertEquals(ConnectionRole.PRIMARY_SERVING, deduped.single().cells[0].raw.connectionRole)
-        assertEquals(222, deduped.single().cells[1].raw.pciOrCode)
+        val grouped = groupAndSortAntennae(batch)
+        assertEquals(4, grouped.single().cells.size)
+        assertEquals(ConnectionRole.PRIMARY_SERVING, grouped.single().cells[0].raw.connectionRole)
+        assertEquals(120, grouped.single().cells[0].raw.pciOrCode)
     }
 
     @Test
