@@ -233,6 +233,11 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
         statusHeadline = "Sweep stopped (${totalDiscoveredCount()} cells cached${plmnSummarySuffix()})"
     }
 
+    override fun setContinuousMode(enabled: Boolean) {
+        continuousMode = enabled
+        appendTrace("ContMode=$enabled")
+    }
+
     override fun pollScanStatus(): String {
         val isNowActive = scanActive || syncPlmnFallbackRunning
         val statePrefix = if (isNowActive) "ACTIVE" else "IDLE"
@@ -905,7 +910,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Targeted AT&T / Verizon 5G NR Bands (n77 DoD+C-Band / n5 / n2 / n66)",
                 specifiers = arrayOf(nrForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 22,
+                earlyAdvanceAfterSec = 15,
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_nr_foreign_safe"
             ),
@@ -917,7 +922,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core AT&T / Verizon 5G NR Fallback Bands",
                 specifiers = arrayOf(nrForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 12,
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_lte_foreign_excl"
             ),
@@ -929,7 +934,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Targeted AT&T / Verizon Exclusive LTE Bands",
                 specifiers = arrayOf(lteForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 12,
                 onCompleteId = "p1_lte_shared_us",
                 onErrorId = "p1_lte_foreign_safe"
             ),
@@ -941,7 +946,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core AT&T / Verizon LTE Fallback Bands",
                 specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
+                earlyAdvanceAfterSec = 10,
                 onCompleteId = "p1_us_home_tail",
                 onErrorId = "p1_us_home_tail"
             ),
@@ -953,7 +958,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
                 specifiers = arrayOf(lteSharedUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 15,
+                earlyAdvanceAfterSec = 10,
                 onCompleteId = "p1_us_home_tail",
                 onErrorId = "p1_us_home_tail"
             ),
@@ -965,7 +970,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Remaining US Bands (n41 / n71 / n25 + B25 / B41 / B71)",
                 specifiers = arrayOf(nrHomeUs, lteHomeUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 12,
+                earlyAdvanceAfterSec = 8,
                 onCompleteId = "p2_starlink_b25_ch",
                 onErrorId = "p2_starlink_b25_ch"
             ),

@@ -14,4 +14,5 @@ interface IPrivilegedRfService {
     String getPhysicalChannelSummary() = 8;
     String getModemAndFiDiagnostics() = 9;
     String getDiscoveredOperatorsPayload() = 10;
+    void setContinuousMode(boolean enabled) = 11;
 }

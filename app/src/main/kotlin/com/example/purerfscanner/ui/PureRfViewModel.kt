@@ -420,14 +420,16 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         if (shizukuController.state.value.state == ShizukuConnectionState.READY &&
             shizukuController.state.value.rilScanActive
         ) {
-            startShizukuRilSweepAndMonitor()
+            viewModelScope.launch(Dispatchers.IO) {
+                shizukuController.setRilContinuousMode(next)
+            }
         }
     }
 
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.11) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.12) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")

@@ -233,6 +233,11 @@ class ShizukuController(context: Context) {
         pollPrivilegedTelemetry()
     }
 
+    fun setRilContinuousMode(enabled: Boolean) {
+        val svc = privilegedService ?: return
+        runCatching { svc.setContinuousMode(enabled) }
+    }
+
     fun clearDiscoveredRilCells() {
         val svc = privilegedService ?: return
         runCatching { svc.clearDiscoveredScanCells() }
