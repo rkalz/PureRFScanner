@@ -174,17 +174,30 @@ class PureRfInferenceEngine {
         val sorted = initialResults.mapIndexed { idx, (obs, baseResult) ->
             val physKey = physicalFingerprint(obs)
             val seenSlots = slotsByPhysicalCell[physKey]?.sorted() ?: listOf(obs.simSlotIndex)
-            val finalInference = if (baseResult.tier == InferenceTier.SHARED_CANDIDATES) {
+            var finalObs = obs
+            val resolvedOrHeuristic = if (baseResult.tier == InferenceTier.SHARED_CANDIDATES) {
                 tryResolveSharedWithAdditionalSignals(obs, baseResult, anchors, seenSlots) ?: baseResult
             } else {
                 baseResult
             }
-            val plmnPart = obs.primaryPlmn ?: "noplmn"
-            val srcPart = if (obs.isFromShizukuRilScan) "ril" else "live"
-            val baseKey = "${obs.simSlotIndex}-${obs.rat.name}-${obs.arfcn ?: -1}-${obs.pciOrCode ?: -1}-${obs.cellIdentityLong ?: idx}-$plmnPart-$srcPart"
+            val finalInference = if (
+                resolvedOrHeuristic.tier == InferenceTier.SHARED_CANDIDATES ||
+                resolvedOrHeuristic.tier == InferenceTier.UNRESOLVED_RF
+            ) {
+                assumePrimaryNetworkForUncertain(obs, resolvedOrHeuristic, anchors)?.also {
+                    if (finalObs.connectionRole == ConnectionRole.NEIGHBOR) {
+                        finalObs = finalObs.copy(connectionRole = ConnectionRole.SECONDARY_SERVING)
+                    }
+                } ?: resolvedOrHeuristic
+            } else {
+                resolvedOrHeuristic
+            }
+            val plmnPart = finalObs.primaryPlmn ?: "noplmn"
+            val srcPart = if (finalObs.isFromShizukuRilScan) "ril" else "live"
+            val baseKey = "${finalObs.simSlotIndex}-${finalObs.rat.name}-${finalObs.arfcn ?: -1}-${finalObs.pciOrCode ?: -1}-${finalObs.cellIdentityLong ?: idx}-$plmnPart-$srcPart"
             ResolvedAntennaCell(
                 idKey = baseKey,
-                raw = obs,
+                raw = finalObs,
                 inference = finalInference,
                 alsoSeenOnSlots = seenSlots
             )
@@ -334,6 +347,42 @@ class PureRfInferenceEngine {
         }
 
         return null
+    }
+
+    private fun assumePrimaryNetworkForUncertain(
+        obs: RawCellObservation,
+        base: CarrierInferenceResult,
+        anchors: List<ConfirmedAnchor>
+    ): CarrierInferenceResult? {
+        val primaryFromReg = obs.registeredNetworkPlmn
+            ?.let { PlmnRegistry.resolve(it)?.group }
+            ?.takeIf { it != CarrierGroup.UNKNOWN && it != CarrierGroup.MULTIPLE }
+        val primaryFromAnchor = anchors.firstOrNull {
+            it.obs.simSlotIndex == obs.simSlotIndex &&
+                it.obs.connectionRole == ConnectionRole.PRIMARY_SERVING
+        }?.group
+        val primaryCarrier = primaryFromReg ?: primaryFromAnchor ?: return null
+
+        val spec = base.spectrum
+        if (base.tier == InferenceTier.SHARED_CANDIDATES && spec != null) {
+            val eligible = spec.sharedCandidates.map { it.canonicalBigThree() }.toSet()
+            if (primaryCarrier.canonicalBigThree() !in eligible) {
+                return null
+            }
+        }
+
+        val mhzText = SpectrumMath.formatMhz(spec?.downlinkMhz)
+        val bandDesc = if (spec != null) {
+            "${spec.bandLabel} ($mhzText MHz, ${spec.subBlockLabel})"
+        } else {
+            obs.rat.label
+        }
+        return base.copy(
+            headlineCarrier = "${primaryCarrier.displayName} (Assumed Secondary)",
+            primaryGroup = primaryCarrier,
+            candidateCarriers = (listOf(primaryCarrier.displayName) + base.candidateCarriers).distinct(),
+            reasoning = "${base.tier.title}: $bandDesc has no SIB1 PLMN yet. Flagged as secondary and assumed on primary network ${primaryCarrier.displayName} until RIL sweep decodes SIB1."
+        )
     }
 
     private fun buildHeuristicLock(

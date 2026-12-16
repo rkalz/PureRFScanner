@@ -149,6 +149,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
 
     private var sweepMonitorJob: Job? = null
     private var hasTriggeredInitialOpenSweep: Boolean = false
+    private var wasSweepPausedByBackground: Boolean = false
 
     init {
         shizukuController.onServiceBoundReady = {
@@ -177,11 +178,31 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         if (granted && !_uiState.value.demoModeEnabled && !hasTriggeredInitialOpenSweep) {
             hasTriggeredInitialOpenSweep = true
             triggerManualScan()
+        } else if (
+            granted &&
+            !_uiState.value.demoModeEnabled &&
+            wasSweepPausedByBackground &&
+            _uiState.value.continuousScanEnabled &&
+            shizukuController.state.value.state == ShizukuConnectionState.READY &&
+            !shizukuController.state.value.rilScanActive
+        ) {
+            wasSweepPausedByBackground = false
+            startShizukuRilSweepAndMonitor()
+        } else {
+            wasSweepPausedByBackground = false
         }
     }
 
     fun onAppBackground() {
-        // Leave any active Shizuku hardware sweep alone, or stop monitor polling while backgrounded
+        sweepMonitorJob?.cancel()
+        sweepMonitorJob = null
+        if (shizukuController.state.value.rilScanActive) {
+            wasSweepPausedByBackground = true
+            viewModelScope.launch(Dispatchers.IO) {
+                shizukuController.stopRilSweep()
+                executeLiveSnapshot(blockingModemWait = false)
+            }
+        }
     }
 
     fun onPermissionsResult() {
@@ -459,6 +480,11 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
 
     override fun onCleared() {
         sweepMonitorJob?.cancel()
+        if (shizukuController.state.value.rilScanActive) {
+            Thread {
+                runCatching { shizukuController.stopRilSweep() }
+            }.start()
+        }
         shizukuController.cleanup()
         super.onCleared()
     }
