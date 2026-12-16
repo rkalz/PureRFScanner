@@ -193,13 +193,13 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
 
         scanActive = true
         activePhaseNum = 1
-        activeStageShortLabel = "Targeted AT&T / Verizon 5G NR Bands"
-        statusHeadline = "Phase 1/$TOTAL_UNIFIED_PHASES: Starting Targeted Non-Camped MNO + NTN Sweep..."
+        activeStageShortLabel = "EMTC_NTN • SpaceX Starlink B25 G-Block"
+        statusHeadline = "Phase 1/$TOTAL_UNIFIED_PHASES: Starting NTN First -> Deep 5G NR / LTE Sweep..."
         callbackHandler.post {
             if (sweepGeneration != gen) return@post
             ensureShellLocationGrantsForUnrestrictedScan()
             appendTrace("UnifiedStart(sub=$resolvedSubId,in=$subId,$shellPermDiag)")
-            launchDirectBinderStage(iTelephony, resolvedSubId, "p1_nr_foreign_excl", gen)
+            launchDirectBinderStage(iTelephony, resolvedSubId, "p2_starlink_b25_ch", gen)
         }
         return "STARTED: Unified MNO + NTN Hardware Sweep"
     }
@@ -514,7 +514,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             statusHeadline = "Continuous Mode: Looping back to Phase 1 (${totalDiscoveredCount()} cells)..."
             callbackHandler.postDelayed({
                 if (sweepGeneration == gen && continuousMode) {
-                    launchDirectBinderStage(iTel, activeScanSubId, "p1_nr_foreign_excl", gen)
+                    launchDirectBinderStage(iTel, activeScanSubId, "p2_starlink_b25_ch", gen)
                 }
             }, 600L)
             return
@@ -901,85 +901,11 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
         )
 
         val stages = listOf(
-            // PHASE 1: Targeted US-Band Sweeps (Prioritize 5G NR First, then Non-Camped AT&T & Verizon LTE, Shared US LTE, then Home Tail)
-            RilStage(
-                id = "p1_nr_foreign_excl",
-                shortTag = "NR_AV",
-                phaseNum = 1,
-                shortLabel = "Targeted AT&T / Verizon 5G NR (n77/n5/n2/n66)",
-                label = "Targeted AT&T / Verizon 5G NR Bands (n77 DoD+C-Band / n5 / n2 / n66)",
-                specifiers = arrayOf(nrForeignExcl),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 15,
-                onCompleteId = "p1_lte_foreign_excl",
-                onErrorId = "p1_nr_foreign_safe"
-            ),
-            RilStage(
-                id = "p1_nr_foreign_safe",
-                shortTag = "NR_AVS",
-                phaseNum = 1,
-                shortLabel = "Core AT&T / Verizon 5G NR (n77/n5/n66)",
-                label = "Core AT&T / Verizon 5G NR Fallback Bands",
-                specifiers = arrayOf(nrForeignSafe),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 12,
-                onCompleteId = "p1_lte_foreign_excl",
-                onErrorId = "p1_lte_foreign_excl"
-            ),
-            RilStage(
-                id = "p1_lte_foreign_excl",
-                shortTag = "LTE_AV",
-                phaseNum = 1,
-                shortLabel = "Targeted AT&T / Verizon LTE (B13/14/17/30/5/48)",
-                label = "Targeted AT&T / Verizon Exclusive LTE Bands",
-                specifiers = arrayOf(lteForeignExcl),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 12,
-                onCompleteId = "p1_lte_shared_us",
-                onErrorId = "p1_lte_foreign_safe"
-            ),
-            RilStage(
-                id = "p1_lte_foreign_safe",
-                shortTag = "LTE_AVS",
-                phaseNum = 1,
-                shortLabel = "Core AT&T / Verizon LTE (B13/14/5/66/2)",
-                label = "Core AT&T / Verizon LTE Fallback Bands",
-                specifiers = arrayOf(lteForeignSafe),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 10,
-                onCompleteId = "p1_us_home_tail",
-                onErrorId = "p1_us_home_tail"
-            ),
-            RilStage(
-                id = "p1_lte_shared_us",
-                shortTag = "LTE_Shr",
-                phaseNum = 1,
-                shortLabel = "Shared US LTE Bands (B2/B66/B4/B12)",
-                label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
-                specifiers = arrayOf(lteSharedUs),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 10,
-                onCompleteId = "p1_us_home_tail",
-                onErrorId = "p1_us_home_tail"
-            ),
-            RilStage(
-                id = "p1_us_home_tail",
-                shortTag = "US_Home",
-                phaseNum = 1,
-                shortLabel = "Remaining US Bands (n41/n71/n25 + B25/B41/B71)",
-                label = "Remaining US Bands (n41 / n71 / n25 + B25 / B41 / B71)",
-                specifiers = arrayOf(nrHomeUs, lteHomeUs),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 8,
-                onCompleteId = "p2_starlink_b25_ch",
-                onErrorId = "p2_starlink_b25_ch"
-            ),
-
-            // PHASE 2: EMTC_NTN / EUTRAN Satellite Direct-to-Cell (SpaceX Starlink PCS B25 G-Block)
+            // PHASE 1: EMTC_NTN / EUTRAN Satellite Direct-to-Cell (SpaceX Starlink PCS B25 G-Block — fast)
             RilStage(
                 id = "p2_starlink_b25_ch",
                 shortTag = "StarB25Ch",
-                phaseNum = 2,
+                phaseNum = 1,
                 shortLabel = "EMTC_NTN • SpaceX Starlink B25 G-Block",
                 label = "EMTC_NTN: SpaceX Starlink B25 G-Block (EARFCN 8655–8675)",
                 specifiers = arrayOf(starlinkB25Channels),
@@ -991,7 +917,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p2_starlink_b25_full",
                 shortTag = "StarB25Full",
-                phaseNum = 2,
+                phaseNum = 1,
                 shortLabel = "EMTC_NTN • SpaceX Starlink B25 Sweep",
                 label = "EMTC_NTN: SpaceX Starlink PCS Band 25 Sweep",
                 specifiers = arrayOf(starlinkB25Full),
@@ -1001,11 +927,11 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 onErrorId = "p3_starlink_n70"
             ),
 
-            // PHASE 3: NR_NTN & MSS Constellations (Starlink n70 -> Elveo/Skylo/Globalstar B23+B53 -> Skylo/Elveo n255+n256)
+            // PHASE 2: NR_NTN & MSS Constellations (Starlink n70 -> Elveo/Skylo/Globalstar B23+B53 -> Skylo/Elveo n255+n256)
             RilStage(
                 id = "p3_starlink_n70",
                 shortTag = "StarN70",
-                phaseNum = 3,
+                phaseNum = 2,
                 shortLabel = "NR_NTN • SpaceX AWS-4 Band n70",
                 label = "NR_NTN: SpaceX Starlink Band n70 (1995–2020 MHz)",
                 specifiers = arrayOf(starlinkN70),
@@ -1017,7 +943,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p3_sband_b23_b53",
                 shortTag = "SBand23_53",
-                phaseNum = 3,
+                phaseNum = 2,
                 shortLabel = "NTN S-Band • Elveo / Skylo B23 + Globalstar B53",
                 label = "NTN S-Band: B23 (2180–2200 MHz) + Globalstar B53 (2483.5 MHz)",
                 specifiers = arrayOf(sBandB23GlobalstarB53),
@@ -1029,12 +955,86 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p3_ntn_n255_n256",
                 shortTag = "NR255_256",
-                phaseNum = 3,
+                phaseNum = 2,
                 shortLabel = "NR_NTN / NB_IOT_NTN • Band n255 + n256",
                 label = "3GPP NTN: Skylo L-Band n255 (1.5 GHz) + Elveo S-Band n256 (2 GHz)",
                 specifiers = arrayOf(ntnNr255And256),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 10,
+                onCompleteId = "p1_nr_foreign_excl",
+                onErrorId = "p1_nr_foreign_excl"
+            ),
+
+            // PHASE 3: Deep Terrestrial US-Band Sweeps (Extended dwell: 5G NR First -> Non-Camped AT&T & Verizon LTE -> Shared US LTE -> Home Tail)
+            RilStage(
+                id = "p1_nr_foreign_excl",
+                shortTag = "NR_AV",
+                phaseNum = 3,
+                shortLabel = "Targeted AT&T / Verizon 5G NR (n77/n5/n2/n66)",
+                label = "Targeted AT&T / Verizon 5G NR Bands (n77 DoD+C-Band / n5 / n2 / n66)",
+                specifiers = arrayOf(nrForeignExcl),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 22,
+                onCompleteId = "p1_lte_foreign_excl",
+                onErrorId = "p1_nr_foreign_safe"
+            ),
+            RilStage(
+                id = "p1_nr_foreign_safe",
+                shortTag = "NR_AVS",
+                phaseNum = 3,
+                shortLabel = "Core AT&T / Verizon 5G NR (n77/n5/n66)",
+                label = "Core AT&T / Verizon 5G NR Fallback Bands",
+                specifiers = arrayOf(nrForeignSafe),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 18,
+                onCompleteId = "p1_lte_foreign_excl",
+                onErrorId = "p1_lte_foreign_excl"
+            ),
+            RilStage(
+                id = "p1_lte_foreign_excl",
+                shortTag = "LTE_AV",
+                phaseNum = 3,
+                shortLabel = "Targeted AT&T / Verizon LTE (B13/14/17/30/5/48)",
+                label = "Targeted AT&T / Verizon Exclusive LTE Bands",
+                specifiers = arrayOf(lteForeignExcl),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 18,
+                onCompleteId = "p1_lte_shared_us",
+                onErrorId = "p1_lte_foreign_safe"
+            ),
+            RilStage(
+                id = "p1_lte_foreign_safe",
+                shortTag = "LTE_AVS",
+                phaseNum = 3,
+                shortLabel = "Core AT&T / Verizon LTE (B13/14/5/66/2)",
+                label = "Core AT&T / Verizon LTE Fallback Bands",
+                specifiers = arrayOf(lteForeignSafe),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 16,
+                onCompleteId = "p1_us_home_tail",
+                onErrorId = "p1_us_home_tail"
+            ),
+            RilStage(
+                id = "p1_lte_shared_us",
+                shortTag = "LTE_Shr",
+                phaseNum = 3,
+                shortLabel = "Shared US LTE Bands (B2/B66/B4/B12)",
+                label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
+                specifiers = arrayOf(lteSharedUs),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 15,
+                onCompleteId = "p1_us_home_tail",
+                onErrorId = "p1_us_home_tail"
+            ),
+            RilStage(
+                id = "p1_us_home_tail",
+                shortTag = "US_Home",
+                phaseNum = 3,
+                shortLabel = "Remaining US Bands (n41/n71/n25 + B25/B41/B71)",
+                label = "Remaining US Bands (n41 / n71 / n25 + B25 / B41 / B71)",
+                specifiers = arrayOf(nrHomeUs, lteHomeUs),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 12,
                 onCompleteId = null,
                 onErrorId = null
             )

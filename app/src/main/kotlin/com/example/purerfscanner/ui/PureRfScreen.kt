@@ -468,19 +468,19 @@ private fun SpectrumSweepConsole(
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 PhaseSegmentBar(
-                    label = "1 · 5G NR / LTE",
+                    label = "1 · Starlink B25",
                     active = isSweeping && phaseIndex == 1,
                     done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > 1,
                     modifier = Modifier.weight(1f)
                 )
                 PhaseSegmentBar(
-                    label = "2 · Starlink B25",
+                    label = "2 · NTN S/L-Band",
                     active = isSweeping && phaseIndex == 2,
                     done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > 2,
                     modifier = Modifier.weight(1f)
                 )
                 PhaseSegmentBar(
-                    label = "3 · NTN S/L-Band",
+                    label = "3 · 5G NR / LTE",
                     active = isSweeping && phaseIndex >= 3,
                     done = !isSweeping && shiz.rilElapsedSeconds > 0,
                     modifier = Modifier.weight(1f)
