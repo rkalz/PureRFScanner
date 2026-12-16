@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -43,8 +44,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -61,8 +61,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -78,11 +76,9 @@ import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
 import com.example.purerfscanner.model.ScanModeAssessment
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
-import com.example.purerfscanner.rf.PlmnRegistry
 import com.example.purerfscanner.rf.SpectrumMath
 import com.example.purerfscanner.shizuku.ShizukuConnectionState
-import kotlin.math.cos
-import kotlin.math.sin
+import kotlin.math.ln
 
 @Composable
 fun PureRfScreen(viewModel: PureRfViewModel) {
@@ -128,6 +124,13 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
         }
     }
 
+    val groupedMnoCells = remember(filteredCells, state.subscriptions) {
+        groupAndSortAntennae(
+            cells = filteredCells,
+            subscriptions = state.subscriptions
+        )
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = RfColors.BgDeep
@@ -136,25 +139,33 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding(),
-            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item {
-                UnifiedScanSection(
+                InstrumentTopBar(
                     state = state,
                     showTechDiagnostics = showTechDiagnostics,
                     onToggleTechDiagnostics = { showTechDiagnostics = !showTechDiagnostics },
-                    onScanNow = { viewModel.triggerManualScan() },
-                    onStopSweep = { viewModel.stopShizukuRilSweep() },
-                    onClearSweep = { viewModel.clearShizukuRilSweep() },
-                    onAuthorize = { viewModel.authorizeShizuku() },
-                    onToggleContinuous = { viewModel.toggleContinuousScan() },
                     onToggleDemo = { viewModel.toggleDemoMode() },
                     onCopyReport = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Pure-RF Report", viewModel.buildPlainTextReport()))
                         Toast.makeText(context, "Copied RF report to clipboard", Toast.LENGTH_SHORT).show()
                     }
+                )
+            }
+
+            item {
+                SpectrumSweepConsole(
+                    state = state,
+                    cells = state.allCells,
+                    showTechDiagnostics = showTechDiagnostics,
+                    onScanNow = { viewModel.triggerManualScan() },
+                    onStopSweep = { viewModel.stopShizukuRilSweep() },
+                    onClearSweep = { viewModel.clearShizukuRilSweep() },
+                    onAuthorize = { viewModel.authorizeShizuku() },
+                    onToggleContinuous = { viewModel.toggleContinuousScan() }
                 )
             }
 
@@ -177,14 +188,14 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
 
             if (state.warnings.isNotEmpty()) {
                 item {
-                    WarningsBanner(warnings = state.warnings)
+                    WarningsStrip(warnings = state.warnings)
                 }
             }
 
             if (state.subscriptions.isNotEmpty()) {
                 if (!state.scanModeAssessment.readiness.isOptimal) {
                     item {
-                        ScanModeReadinessCard(
+                        ScanModeReadinessStrip(
                             assessment = state.scanModeAssessment,
                             onOpenNetworkSettings = { subId ->
                                 openOperatorSelectionSettings(context, subId)
@@ -193,7 +204,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                     }
                 }
                 item {
-                    DualSimOverviewRow(
+                    DualSimSplitRow(
                         subscriptions = state.subscriptions,
                         onOpenSimSettings = { subId ->
                             openOperatorSelectionSettings(context, subId)
@@ -204,9 +215,10 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
 
             if (state.allCells.isNotEmpty()) {
                 item {
-                    TierBreakdownAndFilters(
+                    FilterAndSummaryBar(
                         state = state,
                         visibleCount = filteredCells.size,
+                        mnoCount = groupedMnoCells.size,
                         onSimFilter = viewModel::setSimFilter,
                         onRoleFilter = viewModel::setRoleFilter,
                         onRatFilter = viewModel::setRatFilter,
@@ -216,14 +228,10 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                 }
             }
 
-            val groupedMnoCells = groupAndSortAntennae(
-                cells = filteredCells,
-                subscriptions = state.subscriptions
-            )
             for (group in groupedMnoCells) {
                 val isGroupExpanded = group.carrierGroup in expandedMnoGroups
                 item(key = "mno-header:${group.carrierGroup.name}") {
-                    MnoGroupHeader(
+                    MnoHeaderRow(
                         group = group,
                         expanded = isGroupExpanded,
                         onToggleExpand = {
@@ -238,7 +246,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                 if (isGroupExpanded) {
                     items(group.cells, key = { it.idKey }) { cell ->
                         val isExpanded = cell.idKey in expandedCellKeys
-                        AntennaTelemetryCard(
+                        AntennaTelemetryRow(
                             cell = cell,
                             expanded = isExpanded,
                             onToggleExpand = {
@@ -254,7 +262,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
             }
 
             item {
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(28.dp))
             }
         }
     }
@@ -266,277 +274,260 @@ private fun formatElapsedMmSs(seconds: Int): String {
     return "%02d:%02d".format(mins, secs)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun UnifiedScanSection(
+private fun InstrumentTopBar(
     state: PureRfUiState,
     showTechDiagnostics: Boolean,
     onToggleTechDiagnostics: () -> Unit,
-    onScanNow: () -> Unit,
-    onStopSweep: () -> Unit,
-    onClearSweep: () -> Unit,
-    onAuthorize: () -> Unit,
-    onToggleContinuous: () -> Unit,
     onToggleDemo: () -> Unit,
     onCopyReport: () -> Unit
 ) {
     val shiz = state.shizuku
-    val isActivelySweeping = shiz.rilScanActive ||
-        shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
+    val isSweeping = shiz.rilScanActive || shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
 
-    val inf = rememberInfiniteTransition(label = "unifiedScanBar")
-    val sweepFrac by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1350, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "sweepFrac"
-    )
-    val beaconAlpha by inf.animateFloat(
+    val inf = rememberInfiniteTransition(label = "topPulse")
+    val dotAlpha by inf.animateFloat(
         initialValue = 0.35f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 550, easing = LinearEasing),
+            animation = tween(durationMillis = 600, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "beaconAlpha"
+        label = "dotAlpha"
     )
 
-    val borderColor = when (shiz.state) {
-        ShizukuConnectionState.READY -> if (isActivelySweeping) RfColors.AccentEmerald else RfColors.AccentCyan
-        ShizukuConnectionState.PERMISSION_REQUIRED -> RfColors.AccentAmber
-        ShizukuConnectionState.BINDING_USER_SERVICE -> RfColors.AccentCyan
-        ShizukuConnectionState.NOT_RUNNING -> RfColors.BorderSubtle
+    val statusDotColor = when {
+        isSweeping -> RfColors.AccentMint
+        shiz.state == ShizukuConnectionState.READY -> RfColors.AccentSky
+        shiz.state == ShizukuConnectionState.PERMISSION_REQUIRED -> RfColors.AccentAmber
+        else -> RfColors.TextMuted
     }
-    val accentColor = if (isActivelySweeping) RfColors.AccentEmerald else RfColors.AccentCyan
 
-    val detectedCarrierGroups = remember(state.allCells, shiz.rilDiscoveredPlmns) {
-        val groups = linkedSetOf<CarrierGroup>()
-        for (c in state.allCells) {
-            val g = c.inference.primaryGroup
-            if (g != CarrierGroup.MULTIPLE && g != CarrierGroup.UNKNOWN) {
-                groups += g
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(statusDotColor.copy(alpha = if (isSweeping) dotAlpha else 1f))
+                )
+                Text(
+                    text = "PURE-RF",
+                    color = RfColors.TextPrimary,
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Black,
+                    letterSpacing = 1.4.sp
+                )
+                Text(
+                    text = if (isSweeping) formatElapsedMmSs(shiz.rilElapsedSeconds) else state.lastScanTimeFormatted,
+                    color = if (isSweeping) RfColors.AccentMint else RfColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = if (isSweeping) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+            Text(
+                text = "Zero-Network Baseband & NTN Analyzer",
+                color = RfColors.TextMuted,
+                fontSize = 11.sp
+            )
+        }
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (shiz.state == ShizukuConnectionState.READY) {
+                UtilityActionPill(
+                    label = if (showTechDiagnostics) "Hide Log" else "RIL Log",
+                    active = showTechDiagnostics,
+                    activeColor = RfColors.AccentSky,
+                    onClick = onToggleTechDiagnostics
+                )
+            }
+            UtilityActionPill(
+                label = if (state.demoModeEnabled) "Demo ON" else "Demo",
+                active = state.demoModeEnabled,
+                activeColor = RfColors.AccentAmber,
+                onClick = onToggleDemo
+            )
+            if (state.allCells.isNotEmpty()) {
+                UtilityActionPill(
+                    label = "Copy",
+                    active = false,
+                    activeColor = RfColors.AccentSky,
+                    onClick = onCopyReport
+                )
             }
         }
-        for (plmn in shiz.rilDiscoveredPlmns) {
-            PlmnRegistry.resolve(plmn)?.group?.let { groups += it }
-        }
-        groups
     }
+}
+
+@Composable
+private fun UtilityActionPill(
+    label: String,
+    active: Boolean,
+    activeColor: Color,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (active) activeColor.copy(alpha = 0.16f) else RfColors.BgSurface)
+            .border(
+                width = 1.dp,
+                color = if (active) activeColor.copy(alpha = 0.55f) else RfColors.BorderHairline,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 9.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (active) activeColor else RfColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SpectrumSweepConsole(
+    state: PureRfUiState,
+    cells: List<ResolvedAntennaCell>,
+    showTechDiagnostics: Boolean,
+    onScanNow: () -> Unit,
+    onStopSweep: () -> Unit,
+    onClearSweep: () -> Unit,
+    onAuthorize: () -> Unit,
+    onToggleContinuous: () -> Unit
+) {
+    val shiz = state.shizuku
+    val isSweeping = shiz.rilScanActive || shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isActivelySweeping) Color(0xFF0C1A24) else RfColors.BgCard)
-            .border(
-                width = if (isActivelySweeping) 1.4.dp else 1.1.dp,
-                color = borderColor.copy(alpha = if (isActivelySweeping) 0.80f else 0.55f),
-                shape = RoundedCornerShape(14.dp)
-            )
+            .clip(RoundedCornerShape(16.dp))
+            .background(RfColors.BgSurface)
+            .border(1.dp, RfColors.BorderHairline, RoundedCornerShape(16.dp))
             .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(18.dp)) {
-                        if (isActivelySweeping) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(accentColor.copy(alpha = beaconAlpha * 0.30f))
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(accentColor)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Pure-RF Infrastructure & NTN Scanner",
-                        color = RfColors.TextPrimary,
-                        fontSize = 17.5.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-                Spacer(modifier = Modifier.height(3.dp))
+        // 1. Logarithmic Spectrum Band Analyzer (600 MHz -> 39 GHz)
+        SpectrumBandTimeline(
+            isSweeping = isSweeping,
+            cells = cells
+        )
+
+        // 2. 3-Segment Phase Progress & Active Stage
+        val phaseIndex = shiz.rilPhaseIndex.coerceIn(1, shiz.rilPhaseTotal.coerceAtLeast(1))
+        val phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(3)
+
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Text(
-                    text = if (isActivelySweeping) {
-                        val prefix = if (state.continuousScanEnabled) "CONTINUOUS MNO + NTN SWEEP" else "MNO + NTN SWEEP IN PROGRESS"
-                        "$prefix (${formatElapsedMmSs(shiz.rilElapsedSeconds)})"
-                    } else {
-                        val mode = if (state.continuousScanEnabled) "CONTINUOUS READY" else "ON-DEMAND SWEEP"
-                        "$mode • Last scan ${state.lastScanTimeFormatted}"
+                    text = when {
+                        isSweeping -> shiz.rilActiveStageLabel.ifBlank { "Sweeping 5G NR & LTE..." }
+                        shiz.state == ShizukuConnectionState.READY ->
+                            shiz.rilStatusMessage.ifBlank { "Ready — 5G NR first, then LTE & NTN" }
+                        else -> shiz.rilStatusMessage
                     },
-                    color = if (isActivelySweeping) RfColors.AccentEmerald else RfColors.TextSecondary,
+                    color = RfColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "${cells.size} cells",
+                    color = RfColors.TextSecondary,
                     fontSize = 11.5.sp,
-                    fontWeight = if (isActivelySweeping) FontWeight.SemiBold else FontWeight.Normal
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
 
-            if (isActivelySweeping) {
-                BadgePill(
-                    text = "SWEEPING P${shiz.rilPhaseIndex}/${shiz.rilPhaseTotal}",
-                    color = RfColors.AccentEmerald
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                PhaseSegmentBar(
+                    label = "1 · 5G NR / LTE",
+                    active = isSweeping && phaseIndex == 1,
+                    done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > 1,
+                    modifier = Modifier.weight(1f)
+                )
+                PhaseSegmentBar(
+                    label = "2 · Starlink B25",
+                    active = isSweeping && phaseIndex == 2,
+                    done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > 2,
+                    modifier = Modifier.weight(1f)
+                )
+                PhaseSegmentBar(
+                    label = "3 · NTN S/L-Band",
+                    active = isSweeping && phaseIndex >= 3,
+                    done = !isSweeping && shiz.rilElapsedSeconds > 0,
+                    modifier = Modifier.weight(1f)
                 )
             }
         }
 
-        if (isActivelySweeping) {
-            AnimatedSpectrumActivityBar(
-                progressFraction = sweepFrac,
-                primaryColor = RfColors.AccentEmerald,
-                secondaryColor = RfColors.AccentCyan,
-                heightDp = 5
-            )
-        }
-
+        // 3. Primary Controls
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BadgePill(
-                    text = when (shiz.state) {
-                        ShizukuConnectionState.READY ->
-                            if (shiz.rilScanActive) "SWEEPING MNO + NTN" else "UNIFIED RIL READY"
-                        ShizukuConnectionState.PERMISSION_REQUIRED -> "SHIZUKU DETECTED"
-                        ShizukuConnectionState.BINDING_USER_SERVICE -> "STARTING DAEMON..."
-                        ShizukuConnectionState.NOT_RUNNING -> "SHIZUKU OFFLINE"
-                    },
-                    color = when (shiz.state) {
-                        ShizukuConnectionState.READY -> if (shiz.rilScanActive) RfColors.AccentEmerald else RfColors.AccentViolet
-                        ShizukuConnectionState.PERMISSION_REQUIRED -> RfColors.AccentAmber
-                        ShizukuConnectionState.BINDING_USER_SERVICE -> RfColors.AccentCyan
-                        ShizukuConnectionState.NOT_RUNNING -> RfColors.TextSecondary
-                    }
-                )
-                if (shiz.rilDiscoveredCount > 0) {
-                    BadgePill(
-                        text = "${shiz.rilDiscoveredCount} RIL HITS",
-                        color = RfColors.AccentCyan
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (shiz.state == ShizukuConnectionState.READY) {
-                    Text(
-                        text = if (showTechDiagnostics) "Hide NTN/RIL Log" else "NTN/RIL Log",
-                        color = RfColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { onToggleTechDiagnostics() }
-                    )
-                }
-                if (shiz.rilDiscoveredCount > 0 && !shiz.rilScanActive) {
-                    Text(
-                        text = "Clear",
-                        color = RfColors.AccentRose,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { onClearSweep() }
-                    )
-                }
-            }
-        }
-
-        if (shiz.state == ShizukuConnectionState.READY || shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE) {
-            LiveRadarAndStageVisualizer(
-                isSweeping = isActivelySweeping,
-                phaseIndex = shiz.rilPhaseIndex.coerceIn(1, shiz.rilPhaseTotal.coerceAtLeast(1)),
-                phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(3),
-                elapsedSeconds = shiz.rilElapsedSeconds,
-                stageLabel = shiz.rilActiveStageLabel.ifBlank {
-                    if (isActivelySweeping) "Initializing MediaTek RIL MNO + NTN Sweep..."
-                    else "Idle — All MNO & 3GPP NTN bands ready"
-                },
-                totalCellsCount = state.allCells.size,
-                rilHitsCount = shiz.rilDiscoveredCount,
-                detectedGroups = detectedCarrierGroups
-            )
-
-            LiveCarrierCoverageStrip(
-                isSweeping = isActivelySweeping,
-                detectedGroups = detectedCarrierGroups
-            )
-        } else {
-            Text(
-                text = shiz.rilStatusMessage,
-                color = RfColors.TextSecondary,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            if (!isActivelySweeping) {
+            if (!isSweeping) {
                 Button(
                     onClick = onScanNow,
+                    modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = RfColors.AccentCyan,
-                        contentColor = Color(0xFF03131D)
+                        containerColor = RfColors.TextPrimary,
+                        contentColor = RfColors.BgDeep
                     ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp)
                 ) {
                     Text(
                         text = "Scan All Now",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.sp
+                        fontSize = 13.5.sp
                     )
                 }
             } else {
-                OutlinedButton(
+                Button(
                     onClick = onStopSweep,
-                    border = BorderStroke(1.dp, RfColors.AccentRose.copy(alpha = 0.75f)),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RfColors.AccentCoral.copy(alpha = 0.18f),
+                        contentColor = RfColors.AccentCoral
+                    ),
+                    border = BorderStroke(1.dp, RfColors.AccentCoral.copy(alpha = 0.6f)),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(vertical = 10.dp)
                 ) {
                     Text(
                         text = "Stop Sweep",
-                        color = RfColors.AccentRose,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.5.sp
+                        fontSize = 13.5.sp
                     )
-                }
-            }
-
-            if (shiz.state == ShizukuConnectionState.PERMISSION_REQUIRED) {
-                Button(
-                    onClick = onAuthorize,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RfColors.AccentAmber,
-                        contentColor = Color(0xFF1A1100)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
-                ) {
-                    Text("Authorize Shizuku", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
             }
 
@@ -544,63 +535,69 @@ private fun UnifiedScanSection(
                 onClick = onToggleContinuous,
                 border = BorderStroke(
                     1.dp,
-                    if (state.continuousScanEnabled) RfColors.AccentEmerald else RfColors.BorderSubtle
+                    if (state.continuousScanEnabled) RfColors.AccentMint.copy(alpha = 0.7f) else RfColors.BorderHairline
                 ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(10.dp)
+                shape = RoundedCornerShape(10.dp),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp)
             ) {
                 Text(
                     text = if (state.continuousScanEnabled) "Continuous: ON" else "Continuous",
-                    color = if (state.continuousScanEnabled) RfColors.AccentEmerald else RfColors.TextSecondary,
-                    fontSize = 12.sp,
+                    color = if (state.continuousScanEnabled) RfColors.AccentMint else RfColors.TextSecondary,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
-            OutlinedButton(
-                onClick = onToggleDemo,
-                border = BorderStroke(
-                    1.dp,
-                    if (state.demoModeEnabled) RfColors.AccentAmber else RfColors.BorderSubtle
-                ),
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = if (state.demoModeEnabled) "Demo RF: ON" else "Demo RF",
-                    color = if (state.demoModeEnabled) RfColors.AccentAmber else RfColors.TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
-
-            if (state.allCells.isNotEmpty()) {
+            if (shiz.rilDiscoveredCount > 0 && !isSweeping) {
                 OutlinedButton(
-                    onClick = onCopyReport,
-                    border = BorderStroke(1.dp, RfColors.BorderSubtle),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    onClick = onClearSweep,
+                    border = BorderStroke(1.dp, RfColors.BorderHairline),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp)
                 ) {
                     Text(
-                        text = "Copy Log",
+                        text = "Clear",
                         color = RfColors.TextSecondary,
-                        fontSize = 12.sp
+                        fontSize = 12.5.sp
                     )
                 }
+            }
+        }
+
+        if (shiz.state == ShizukuConnectionState.PERMISSION_REQUIRED) {
+            Button(
+                onClick = onAuthorize,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = RfColors.AccentAmber,
+                    contentColor = Color(0xFF1A1100)
+                ),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text("Authorize Shizuku Privileged Scanner", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
             }
         }
 
         if (shiz.physicalChannels.isNotEmpty()) {
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 for (pc in shiz.physicalChannels.take(6)) {
                     val bwMhz = SpectrumMath.formatMhz(pc.bandwidthKhz / 1000.0)
-                    TelemetryKvChip(
-                        key = "${pc.ratLabel}${pc.band?.let { " B$it" } ?: ""}",
-                        value = "${bwMhz}MHz${pc.pci?.let { " PCI $it" } ?: ""}"
-                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(RfColors.BgElevated)
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "${pc.ratLabel}${pc.band?.let { " B$it" } ?: ""} · ${bwMhz} MHz${pc.pci?.let { " · PCI $it" } ?: ""}",
+                            color = RfColors.TextSecondary,
+                            fontSize = 10.5.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                 }
             }
         }
@@ -609,10 +606,10 @@ private fun UnifiedScanSection(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF080D18))
-                    .border(1.dp, RfColors.BorderSubtle, RoundedCornerShape(8.dp))
-                    .padding(9.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(RfColors.BgDeep)
+                    .border(1.dp, RfColors.BorderHairline, RoundedCornerShape(10.dp))
+                    .padding(10.dp)
             ) {
                 Text(
                     text = buildString {
@@ -621,7 +618,7 @@ private fun UnifiedScanSection(
                             append(shiz.modemFiDiagnostics)
                         }
                     }.trim(),
-                    color = RfColors.AccentCyan,
+                    color = RfColors.AccentSky,
                     fontSize = 10.5.sp,
                     lineHeight = 14.5.sp,
                     fontFamily = FontFamily.Monospace
@@ -632,373 +629,171 @@ private fun UnifiedScanSection(
 }
 
 @Composable
-private fun AnimatedSpectrumActivityBar(
-    progressFraction: Float,
-    primaryColor: Color,
-    secondaryColor: Color,
-    heightDp: Int = 5
-) {
-    Canvas(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(heightDp.dp)
-            .clip(RoundedCornerShape(50))
-            .background(Color(0xFF0A1220))
-    ) {
-        val w = size.width
-        val h = size.height
-        val shuttleWidth = w * 0.36f
-        val startX = (w + shuttleWidth) * progressFraction - shuttleWidth
-        drawRoundRect(
-            brush = Brush.horizontalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    secondaryColor.copy(alpha = 0.65f),
-                    primaryColor,
-                    secondaryColor.copy(alpha = 0.65f),
-                    Color.Transparent
-                ),
-                startX = startX,
-                endX = startX + shuttleWidth
-            ),
-            topLeft = Offset(startX.coerceAtLeast(0f), 0f),
-            size = Size(
-                width = (startX + shuttleWidth).coerceAtMost(w) - startX.coerceAtLeast(0f),
-                height = h
-            ),
-            cornerRadius = CornerRadius(h / 2f, h / 2f)
-        )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LiveRadarAndStageVisualizer(
+private fun SpectrumBandTimeline(
     isSweeping: Boolean,
-    phaseIndex: Int,
-    phaseTotal: Int,
-    elapsedSeconds: Int,
-    stageLabel: String,
-    totalCellsCount: Int,
-    rilHitsCount: Int,
-    detectedGroups: Set<CarrierGroup>
+    cells: List<ResolvedAntennaCell>
 ) {
-    val inf = rememberInfiniteTransition(label = "rfRadar")
-    val radarAngleDeg by inf.animateFloat(
+    val inf = rememberInfiniteTransition(label = "spectrumCursor")
+    val cursorFrac by inf.animateFloat(
         initialValue = 0f,
-        targetValue = 360f,
+        targetValue = 1f,
         animationSpec = infiniteRepeatable(
             animation = tween(durationMillis = 2200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "radarAngleDeg"
-    )
-    val pulseRadiusFrac by inf.animateFloat(
-        initialValue = 0.18f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseRadiusFrac"
-    )
-    val shimmerFrac by inf.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "shimmerFrac"
+        label = "cursorFrac"
     )
 
-    Row(
+    // Log scale from 600 MHz to 40,000 MHz
+    fun freqToXFrac(mhz: Double): Float {
+        val minLog = ln(580.0)
+        val maxLog = ln(42000.0)
+        return ((ln(mhz.coerceIn(580.0, 42000.0)) - minLog) / (maxLog - minLog)).toFloat().coerceIn(0.02f, 0.98f)
+    }
+
+    val plottedPoints = remember(cells) {
+        cells.mapNotNull { cell ->
+            val mhz = cell.inference.spectrum?.downlinkMhz ?: return@mapNotNull null
+            val dbm = cell.raw.primaryDbm ?: -115
+            val strengthFrac = ((dbm + 130f) / 70f).coerceIn(0.18f, 1f)
+            Triple(
+                freqToXFrac(mhz),
+                strengthFrac,
+                RfColors.forCarrier(cell.inference.primaryGroup)
+            )
+        }
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(11.dp))
-            .background(Color(0xFF08111C))
-            .border(
-                width = 1.dp,
-                color = if (isSweeping) RfColors.AccentEmerald.copy(alpha = 0.40f) else RfColors.BorderSubtle,
-                shape = RoundedCornerShape(11.dp)
-            )
-            .padding(11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(RfColors.BgDeep)
+            .border(1.dp, RfColors.BorderHairline, RoundedCornerShape(10.dp))
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Canvas(modifier = Modifier.size(74.dp)) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val radius = size.minDimension / 2f - 2.dp.toPx()
-            val ringStroke = Stroke(width = 1.dp.toPx())
-            val radarColor = if (isSweeping) RfColors.AccentEmerald else RfColors.AccentViolet
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(42.dp)
+        ) {
+            val w = size.width
+            val h = size.height
+            val baselineY = h - 4.dp.toPx()
 
-            drawCircle(color = Color(0xFF050B14), radius = radius, center = center)
-            drawCircle(color = radarColor.copy(alpha = 0.20f), radius = radius * 0.35f, center = center, style = ringStroke)
-            drawCircle(color = radarColor.copy(alpha = 0.25f), radius = radius * 0.68f, center = center, style = ringStroke)
-            drawCircle(color = radarColor.copy(alpha = 0.50f), radius = radius, center = center, style = Stroke(width = 1.4.dp.toPx()))
-
+            // Subtle baseline & tick grid
             drawLine(
-                color = radarColor.copy(alpha = 0.18f),
-                start = Offset(center.x - radius, center.y),
-                end = Offset(center.x + radius, center.y),
+                color = RfColors.BorderHairline,
+                start = Offset(0f, baselineY),
+                end = Offset(w, baselineY),
                 strokeWidth = 1.dp.toPx()
             )
-            drawLine(
-                color = radarColor.copy(alpha = 0.18f),
-                start = Offset(center.x, center.y - radius),
-                end = Offset(center.x, center.y + radius),
-                strokeWidth = 1.dp.toPx()
-            )
+            val tickFreqs = listOf(600.0, 850.0, 1900.0, 2500.0, 3700.0, 28000.0)
+            for (f in tickFreqs) {
+                val x = freqToXFrac(f) * w
+                drawLine(
+                    color = RfColors.BorderHairline.copy(alpha = 0.6f),
+                    start = Offset(x, 4.dp.toPx()),
+                    end = Offset(x, baselineY),
+                    strokeWidth = 1.dp.toPx()
+                )
+            }
 
+            // Sweeping cursor
             if (isSweeping) {
-                drawCircle(
-                    color = RfColors.AccentCyan.copy(alpha = (1f - pulseRadiusFrac) * 0.45f),
-                    radius = radius * pulseRadiusFrac,
-                    center = center,
-                    style = Stroke(width = 1.5.dp.toPx())
-                )
-                drawArc(
-                    color = RfColors.AccentEmerald.copy(alpha = 0.22f),
-                    startAngle = radarAngleDeg - 64f,
-                    sweepAngle = 64f,
-                    useCenter = true,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2f, radius * 2f)
-                )
-                drawArc(
-                    color = RfColors.AccentEmerald.copy(alpha = 0.42f),
-                    startAngle = radarAngleDeg - 24f,
-                    sweepAngle = 24f,
-                    useCenter = true,
-                    topLeft = Offset(center.x - radius, center.y - radius),
-                    size = Size(radius * 2f, radius * 2f)
-                )
-                val rad = Math.toRadians(radarAngleDeg.toDouble())
-                val beamEnd = Offset(
-                    x = center.x + (radius * cos(rad)).toFloat(),
-                    y = center.y + (radius * sin(rad)).toFloat()
+                val cx = cursorFrac * w
+                val glowW = 36.dp.toPx()
+                drawRect(
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            RfColors.AccentMint.copy(alpha = 0.25f),
+                            Color.Transparent
+                        ),
+                        startX = cx - glowW / 2f,
+                        endX = cx + glowW / 2f
+                    ),
+                    topLeft = Offset((cx - glowW / 2f).coerceAtLeast(0f), 0f),
+                    size = Size(glowW.coerceAtMost(w), baselineY)
                 )
                 drawLine(
-                    color = RfColors.AccentEmerald,
-                    start = center,
-                    end = beamEnd,
-                    strokeWidth = 2.dp.toPx(),
-                    cap = StrokeCap.Round
+                    color = RfColors.AccentMint,
+                    start = Offset(cx, 0f),
+                    end = Offset(cx, baselineY),
+                    strokeWidth = 1.5.dp.toPx()
                 )
             }
 
-            val blipAngles = listOf(
-                CarrierGroup.TMOBILE to (35.0 to 0.52f),
-                CarrierGroup.ATT to (145.0 to 0.58f),
-                CarrierGroup.VERIZON to (230.0 to 0.55f),
-                CarrierGroup.SPACEX_STARLINK to (300.0 to 0.84f),
-                CarrierGroup.SKYLO to (80.0 to 0.84f),
-                CarrierGroup.AST_SPACEMOBILE to (185.0 to 0.84f),
-                CarrierGroup.ELVEO to (345.0 to 0.84f),
-                CarrierGroup.GLOBALSTAR to (260.0 to 0.84f)
-            )
-            for ((grp, polar) in blipAngles) {
-                if (grp in detectedGroups) {
-                    val (deg, rFrac) = polar
-                    val a = Math.toRadians(deg)
-                    val pt = Offset(
-                        x = center.x + (radius * rFrac * cos(a)).toFloat(),
-                        y = center.y + (radius * rFrac * sin(a)).toFloat()
-                    )
-                    val c = RfColors.forCarrier(grp)
-                    drawCircle(color = c.copy(alpha = 0.35f), radius = 5.5.dp.toPx(), center = pt)
-                    drawCircle(color = c, radius = 3.dp.toPx(), center = pt)
-                }
+            // Plot detected bands as vertical signal stems
+            for ((xFrac, heightFrac, color) in plottedPoints) {
+                val x = xFrac * w
+                val topY = baselineY - (baselineY - 6.dp.toPx()) * heightFrac
+                drawLine(
+                    color = color.copy(alpha = 0.85f),
+                    start = Offset(x, baselineY),
+                    end = Offset(x, topY),
+                    strokeWidth = 2.5.dp.toPx()
+                )
+                drawCircle(
+                    color = color,
+                    radius = 3.dp.toPx(),
+                    center = Offset(x, topY)
+                )
             }
-
-            drawCircle(
-                color = if (isSweeping) RfColors.AccentCyan else RfColors.TextSecondary,
-                radius = 3.dp.toPx(),
-                center = center
-            )
         }
 
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            listOf("600M", "850M", "1.9G", "2.5G", "3.7G", "mmW").forEach { lbl ->
                 Text(
-                    text = if (isSweeping) {
-                        "PHASE $phaseIndex OF $phaseTotal • ACTIVE"
-                    } else {
-                        "SWEEP STANDBY • READY"
-                    },
-                    color = if (isSweeping) RfColors.AccentEmerald else RfColors.AccentViolet,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = lbl,
+                    color = RfColors.TextMuted,
+                    fontSize = 9.sp,
                     fontFamily = FontFamily.Monospace
                 )
-                Text(
-                    text = "${formatElapsedMmSs(elapsedSeconds)} • $totalCellsCount cells",
-                    color = RfColors.AccentCyan,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-
-            Text(
-                text = stageLabel,
-                color = RfColors.TextPrimary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                lineHeight = 15.5.sp
-            )
-
-            val deterministicProgress = if (isSweeping) {
-                val withinStage = ((elapsedSeconds % 25) / 25f) * (1f / phaseTotal)
-                (((phaseIndex - 1).toFloat() / phaseTotal) + withinStage).coerceIn(0.08f, 0.96f)
-            } else if (rilHitsCount > 0 || elapsedSeconds > 0) {
-                1f
-            } else {
-                0f
-            }
-
-            Canvas(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(7.dp)
-                    .clip(RoundedCornerShape(50))
-                    .background(Color(0xFF142033))
-            ) {
-                val fillW = size.width * deterministicProgress
-                if (fillW > 0f) {
-                    drawRoundRect(
-                        brush = Brush.horizontalGradient(
-                            colors = if (isSweeping) {
-                                listOf(RfColors.AccentCyan, RfColors.AccentEmerald)
-                            } else {
-                                listOf(RfColors.AccentViolet, RfColors.AccentCyan)
-                            }
-                        ),
-                        size = Size(fillW, size.height),
-                        cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                    )
-                }
-                if (isSweeping) {
-                    val glowW = size.width * 0.28f
-                    val gx = (size.width + glowW) * shimmerFrac - glowW
-                    val clampedStart = gx.coerceAtLeast(0f)
-                    val clampedEnd = (gx + glowW).coerceAtMost(size.width)
-                    if (clampedEnd > clampedStart) {
-                        drawRoundRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    Color.White.copy(alpha = 0.55f),
-                                    Color.Transparent
-                                ),
-                                startX = gx,
-                                endX = gx + glowW
-                            ),
-                            topLeft = Offset(clampedStart, 0f),
-                            size = Size(clampedEnd - clampedStart, size.height),
-                            cornerRadius = CornerRadius(size.height / 2f, size.height / 2f)
-                        )
-                    }
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                PhaseStepBadge("1. EUTRAN + NGRAN", active = isSweeping && phaseIndex == 1, done = (!isSweeping && elapsedSeconds > 0) || phaseIndex > 1)
-                PhaseStepBadge("2. EMTC_NTN B25", active = isSweeping && phaseIndex == 2, done = (!isSweeping && elapsedSeconds > 0) || phaseIndex > 2)
-                PhaseStepBadge("3. NR_NTN / NB_IOT_NTN", active = isSweeping && phaseIndex >= 3, done = !isSweeping && elapsedSeconds > 0)
             }
         }
     }
 }
 
 @Composable
-private fun PhaseStepBadge(text: String, active: Boolean, done: Boolean) {
-    val color = when {
-        active -> RfColors.AccentEmerald
-        done -> RfColors.AccentCyan
-        else -> Color(0xFF64748B)
+private fun PhaseSegmentBar(
+    label: String,
+    active: Boolean,
+    done: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val barColor = when {
+        active -> RfColors.AccentMint
+        done -> RfColors.AccentSky
+        else -> RfColors.BorderHairline
     }
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(5.dp))
-            .background(color.copy(alpha = if (active) 0.22f else 0.10f))
-            .border(
-                width = 1.dp,
-                color = color.copy(alpha = if (active) 0.70f else 0.28f),
-                shape = RoundedCornerShape(5.dp)
-            )
-            .padding(horizontal = 6.dp, vertical = 2.dp)
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(3.5.dp)
+                .clip(RoundedCornerShape(50))
+                .background(barColor)
+        )
         Text(
-            text = text,
-            color = color,
+            text = label,
+            color = when {
+                active -> RfColors.AccentMint
+                done -> RfColors.TextSecondary
+                else -> RfColors.TextMuted
+            },
             fontSize = 9.5.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-            fontFamily = FontFamily.Monospace
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun LiveCarrierCoverageStrip(
-    isSweeping: Boolean,
-    detectedGroups: Set<CarrierGroup>
-) {
-    val watchedInfrastructure = listOf(
-        "T-Mobile" to CarrierGroup.TMOBILE,
-        "AT&T" to CarrierGroup.ATT,
-        "Verizon" to CarrierGroup.VERIZON,
-        "Starlink" to CarrierGroup.SPACEX_STARLINK,
-        "Skylo" to CarrierGroup.SKYLO,
-        "AST" to CarrierGroup.AST_SPACEMOBILE,
-        "Elveo" to CarrierGroup.ELVEO
-    )
-
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        for ((label, grp) in watchedInfrastructure) {
-            val found = grp in detectedGroups
-            val c = if (found) RfColors.forCarrier(grp) else Color(0xFF64748B)
-            val statusSuffix = when {
-                found -> "✓"
-                isSweeping -> "…"
-                else -> "—"
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(c.copy(alpha = if (found) 0.18f else 0.08f))
-                    .border(
-                        width = 1.dp,
-                        color = c.copy(alpha = if (found) 0.60f else 0.25f),
-                        shape = RoundedCornerShape(7.dp)
-                    )
-                    .padding(horizontal = 8.dp, vertical = 3.5.dp)
-            ) {
-                Text(
-                    text = "$label $statusSuffix",
-                    color = if (found) c else RfColors.TextSecondary,
-                    fontSize = 10.5.sp,
-                    fontWeight = if (found) FontWeight.Bold else FontWeight.Normal,
-                    fontFamily = FontFamily.Monospace
-                )
-            }
-        }
     }
 }
 
@@ -1011,59 +806,63 @@ private fun PermissionPromptCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(RfColors.BgCardElevated)
-            .border(1.dp, RfColors.AccentCyan.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-            .padding(16.dp)
+            .background(RfColors.BgSurface)
+            .border(1.dp, RfColors.AccentSky.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
-            text = "Baseband Telemetry Access Required",
+            text = "Radio Telemetry Permission Required",
             color = RfColors.TextPrimary,
             fontWeight = FontWeight.Bold,
-            fontSize = 16.sp
+            fontSize = 15.sp
         )
-        Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = "Android gates TelephonyManager.getAllCellInfo() and Dual-SIM SubscriptionManager behind Fine Location & Phone State permissions because cell IDs exist in radio frames. Pure-RF Scanner never requests GPS coordinates, holds zero INTERNET permission, and performs 100% on-device 3GPP spectrum math.",
+            text = "Android gates TelephonyManager cell & Dual-SIM APIs behind Location & Phone State permissions. Pure-RF never reads GPS, has zero INTERNET permission, and runs 100% locally.",
             color = RfColors.TextSecondary,
-            fontSize = 13.sp,
-            lineHeight = 18.sp
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp
         )
-        Spacer(modifier = Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Button(
                 onClick = onGrant,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = RfColors.AccentCyan,
+                    containerColor = RfColors.AccentSky,
                     contentColor = Color(0xFF04131D)
-                )
+                ),
+                shape = RoundedCornerShape(9.dp)
             ) {
                 Text("Grant Radio Access", fontWeight = FontWeight.Bold)
             }
-            OutlinedButton(onClick = onTryDemo) {
-                Text("Preview Demo RF", color = RfColors.AccentAmber)
+            OutlinedButton(
+                onClick = onTryDemo,
+                shape = RoundedCornerShape(9.dp)
+            ) {
+                Text("Preview Demo", color = RfColors.AccentAmber)
             }
         }
     }
 }
 
 @Composable
-private fun WarningsBanner(warnings: List<String>) {
-    Column(
+private fun WarningsStrip(warnings: List<String>) {
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF231B0C))
-            .border(1.dp, RfColors.AccentAmber.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(RfColors.AccentAmber.copy(alpha = 0.10f))
+            .border(1.dp, RfColors.AccentAmber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 12.dp, vertical = 9.dp)
     ) {
-        for (w in warnings) {
-            Text(
-                text = w,
-                color = Color(0xFFFDE68A),
-                fontSize = 12.sp,
-                lineHeight = 16.sp
-            )
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            for (w in warnings) {
+                Text(
+                    text = w,
+                    color = Color(0xFFFDE68A),
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.5.sp
+                )
+            }
         }
     }
 }
@@ -1096,60 +895,50 @@ private fun openOperatorSelectionSettings(context: Context, subId: Int?) {
 }
 
 @Composable
-private fun ScanModeReadinessCard(
+private fun ScanModeReadinessStrip(
     assessment: ScanModeAssessment,
     onOpenNetworkSettings: (Int?) -> Unit
 ) {
-    val accent = if (assessment.readiness.isOptimal) RfColors.AccentEmerald else RfColors.AccentAmber
-    val bg = if (assessment.readiness.isOptimal) Color(0xFF0A1F1A) else Color(0xFF221A0B)
-
-    Column(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(bg)
-            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-            .padding(12.dp)
+            .background(RfColors.BgSurface)
+            .border(1.dp, RfColors.AccentAmber.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+            .clickable { onOpenNetworkSettings(assessment.recommendedSubIdForSettings) }
+            .padding(12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
         ) {
-            BadgePill(
-                text = assessment.readiness.badgeText,
-                color = accent
+            Text(
+                text = assessment.headline,
+                color = RfColors.AccentAmber,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.5.sp
             )
             Text(
-                text = "Network Select ↗",
-                color = accent,
+                text = assessment.detail,
+                color = RfColors.TextSecondary,
                 fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable { onOpenNetworkSettings(assessment.recommendedSubIdForSettings) }
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                lineHeight = 15.sp
             )
         }
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = assessment.headline,
-            color = RfColors.TextPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.5.sp
-        )
-        Spacer(modifier = Modifier.height(3.dp))
-        Text(
-            text = assessment.detail,
-            color = RfColors.TextSecondary,
-            fontSize = 11.5.sp,
-            lineHeight = 16.sp
+            text = "Settings ↗",
+            color = RfColors.AccentAmber,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold
         )
     }
 }
 
 @Composable
-private fun DualSimOverviewRow(
+private fun DualSimSplitRow(
     subscriptions: List<SimSubscriptionSnapshot>,
     onOpenSimSettings: (Int) -> Unit
 ) {
@@ -1158,37 +947,53 @@ private fun DualSimOverviewRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         for (sub in subscriptions) {
+            val simColor = if (sub.simSlotIndex == 0) RfColors.AccentSky else RfColors.AccentMint
             val modeColor = when (sub.selectionState) {
-                NetworkSelectionState.MANUAL -> RfColors.AccentEmerald
+                NetworkSelectionState.MANUAL -> RfColors.AccentMint
                 NetworkSelectionState.AUTO -> RfColors.AccentAmber
-                NetworkSelectionState.UNKNOWN -> RfColors.TextSecondary
+                NetworkSelectionState.UNKNOWN -> RfColors.TextMuted
             }
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(RfColors.BgCard)
-                    .border(1.dp, RfColors.BorderSubtle, RoundedCornerShape(12.dp))
+                    .background(RfColors.BgSurface)
+                    .border(1.dp, RfColors.BorderHairline, RoundedCornerShape(12.dp))
                     .clickable { onOpenSimSettings(sub.subscriptionId) }
-                    .padding(12.dp)
+                    .padding(11.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    BadgePill(
-                        text = "SIM ${sub.simSlotIndex + 1}",
-                        color = if (sub.simSlotIndex == 0) RfColors.AccentCyan else RfColors.AccentEmerald
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(simColor)
+                        )
+                        Text(
+                            text = "SIM ${sub.simSlotIndex + 1}",
+                            color = simColor,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
                     Text(
                         text = sub.dataRatLabel,
                         color = RfColors.TextSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 10.5.sp,
                         fontFamily = FontFamily.Monospace
                     )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+
                 Text(
                     text = sub.networkOperatorName,
                     color = RfColors.TextPrimary,
@@ -1197,104 +1002,57 @@ private fun DualSimOverviewRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+
                 Text(
-                    text = "RAN ${sub.networkPlmn ?: "—"} • SIM ${sub.simPlmn ?: "—"} • NTN=${sub.isUsingNonTerrestrialNetwork}",
+                    text = "${sub.networkPlmn ?: "—"} · ${sub.servingCount}S / ${sub.neighborCount}N",
                     color = RfColors.TextSecondary,
                     fontSize = 10.5.sp,
                     fontFamily = FontFamily.Monospace
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-                BadgePill(
-                    text = sub.selectionState.shortLabel,
-                    color = modeColor
-                )
-                Spacer(modifier = Modifier.height(5.dp))
+
                 Text(
-                    text = "${sub.servingCount} serving • ${sub.neighborCount} neighbors",
-                    color = RfColors.AccentCyan,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium
+                    text = sub.selectionState.shortLabel,
+                    color = modeColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TierBreakdownAndFilters(
+private fun FilterAndSummaryBar(
     state: PureRfUiState,
     visibleCount: Int,
+    mnoCount: Int,
     onSimFilter: (SimFilter) -> Unit,
     onRoleFilter: (RoleFilter) -> Unit,
     onRatFilter: (RatType?) -> Unit,
     onTierFilter: (InferenceTier?) -> Unit,
     onToggleDedup: () -> Unit
 ) {
-    val tierCounts = remember(state.allCells) {
-        state.allCells.groupingBy { it.inference.tier }.eachCount()
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(RfColors.BgCard)
-            .border(1.dp, RfColors.BorderSubtle, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "Detected Infrastructure Antennae ($visibleCount / ${state.allCells.size})",
-                color = RfColors.TextPrimary,
+                text = "INFRASTRUCTURE · $visibleCount TOWERS · $mnoCount OPERATORS",
+                color = RfColors.TextSecondary,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
-                fontSize = 13.sp
+                letterSpacing = 0.8.sp,
+                fontFamily = FontFamily.Monospace
             )
             Text(
-                text = if (state.deduplicateCrossSimTwins) "Dedup Twins: ON" else "Per-SIM View",
-                color = RfColors.AccentCyan,
+                text = if (state.deduplicateCrossSimTwins) "Dedup: ON" else "Per-SIM",
+                color = RfColors.AccentSky,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { onToggleDedup() }
             )
-        }
-
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            val tiers = listOf(
-                InferenceTier.BROADCAST_PLMN,
-                InferenceTier.CROSS_SIM_CACHE,
-                InferenceTier.SPECTRUM_EXCLUSIVE,
-                InferenceTier.RF_HEURISTIC_LOCK,
-                InferenceTier.SHARED_CANDIDATES
-            )
-            for (tier in tiers) {
-                val count = tierCounts[tier] ?: 0
-                val selected = state.tierFilter == tier
-                val color = RfColors.forTier(tier)
-                FilterChip(
-                    selected = selected,
-                    onClick = { onTierFilter(tier) },
-                    label = {
-                        Text(
-                            text = "${tier.shortBadge} ($count)",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = color.copy(alpha = 0.22f),
-                        selectedLabelColor = color
-                    )
-                )
-            }
         }
 
         Row(
@@ -1303,93 +1061,147 @@ private fun TierBreakdownAndFilters(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            SmallFilterChip("All SIMs", state.simFilter == SimFilter.ALL) { onSimFilter(SimFilter.ALL) }
             if (state.subscriptions.size > 1) {
-                SmallFilterChip("SIM 1", state.simFilter == SimFilter.SIM_1) { onSimFilter(SimFilter.SIM_1) }
-                SmallFilterChip("SIM 2", state.simFilter == SimFilter.SIM_2) { onSimFilter(SimFilter.SIM_2) }
+                InstrumentFilterPill("All SIMs", state.simFilter == SimFilter.ALL) { onSimFilter(SimFilter.ALL) }
+                InstrumentFilterPill("SIM 1", state.simFilter == SimFilter.SIM_1) { onSimFilter(SimFilter.SIM_1) }
+                InstrumentFilterPill("SIM 2", state.simFilter == SimFilter.SIM_2) { onSimFilter(SimFilter.SIM_2) }
             }
-            SmallFilterChip("Serving", state.roleFilter == RoleFilter.SERVING) {
+            InstrumentFilterPill("Serving", state.roleFilter == RoleFilter.SERVING) {
                 onRoleFilter(if (state.roleFilter == RoleFilter.SERVING) RoleFilter.ALL else RoleFilter.SERVING)
             }
-            SmallFilterChip("Neighbors", state.roleFilter == RoleFilter.NEIGHBORS) {
+            InstrumentFilterPill("Neighbors", state.roleFilter == RoleFilter.NEIGHBORS) {
                 onRoleFilter(if (state.roleFilter == RoleFilter.NEIGHBORS) RoleFilter.ALL else RoleFilter.NEIGHBORS)
             }
-            SmallFilterChip("5G NR", state.ratFilter == RatType.NR) { onRatFilter(RatType.NR) }
-            SmallFilterChip("LTE", state.ratFilter == RatType.LTE) { onRatFilter(RatType.LTE) }
+            InstrumentFilterPill("5G NR", state.ratFilter == RatType.NR) { onRatFilter(RatType.NR) }
+            InstrumentFilterPill("LTE", state.ratFilter == RatType.LTE) { onRatFilter(RatType.LTE) }
+
+            val tiers = listOf(
+                InferenceTier.BROADCAST_PLMN,
+                InferenceTier.SPECTRUM_EXCLUSIVE,
+                InferenceTier.SHARED_CANDIDATES
+            )
+            for (tier in tiers) {
+                InstrumentFilterPill(
+                    label = tier.shortBadge,
+                    selected = state.tierFilter == tier,
+                    accent = RfColors.forTier(tier)
+                ) {
+                    onTierFilter(tier)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun SmallFilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(text = label, fontSize = 11.sp) }
-    )
+private fun InstrumentFilterPill(
+    label: String,
+    selected: Boolean,
+    accent: Color = RfColors.AccentSky,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) accent.copy(alpha = 0.18f) else RfColors.BgSurface)
+            .border(
+                width = 1.dp,
+                color = if (selected) accent.copy(alpha = 0.65f) else RfColors.BorderHairline,
+                shape = RoundedCornerShape(8.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 5.dp)
+    ) {
+        Text(
+            text = label,
+            color = if (selected) accent else RfColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
 }
 
 @Composable
-private fun MnoGroupHeader(
+private fun MnoHeaderRow(
     group: MnoAntennaGroup,
     expanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
     val carrierColor = RfColors.forCarrier(group.carrierGroup)
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 2.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0E1729))
+            .background(RfColors.BgSurface)
             .border(
-                width = if (group.isConnected) 1.4.dp else 1.1.dp,
-                color = if (group.isConnected) carrierColor.copy(alpha = 0.70f) else RfColors.BorderSubtle,
+                width = 1.dp,
+                color = if (group.isConnected) carrierColor.copy(alpha = 0.45f) else RfColors.BorderHairline,
                 shape = RoundedCornerShape(12.dp)
             )
             .clickable { onToggleExpand() }
-            .padding(horizontal = 13.dp, vertical = 11.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+            .padding(end = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f)
+        // Left 4dp Carrier Accent Rail
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(48.dp)
+                .background(carrierColor)
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(vertical = 10.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(10.dp)
-                    .clip(CircleShape)
-                    .background(carrierColor)
-            )
-            Text(
-                text = group.displayName,
-                color = carrierColor,
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (group.isConnected) {
-                BadgePill(text = "CONNECTED", color = RfColors.AccentEmerald)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    text = group.displayName,
+                    color = RfColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (group.isConnected) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(RfColors.AccentMint.copy(alpha = 0.16f))
+                            .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                    ) {
+                        Text(
+                            text = "CONNECTED",
+                            color = RfColors.AccentMint,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
             }
+            Text(
+                text = "${group.cells.size} ${if (group.cells.size == 1) "band / tower" else "bands / towers"}",
+                color = RfColors.TextSecondary,
+                fontSize = 11.sp
+            )
         }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Text(
-                text = "${group.cells.size} ${if (group.cells.size == 1) "tower" else "towers"}",
-                color = RfColors.TextSecondary,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace
-            )
             group.headerDbm?.let { dbm ->
                 Text(
                     text = "$dbm dBm",
                     color = RfColors.forDbm(dbm),
-                    fontSize = 12.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
@@ -1403,9 +1215,8 @@ private fun MnoGroupHeader(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AntennaTelemetryCard(
+private fun AntennaTelemetryRow(
     cell: ResolvedAntennaCell,
     expanded: Boolean,
     onToggleExpand: () -> Unit
@@ -1413,11 +1224,9 @@ private fun AntennaTelemetryCard(
     val raw = cell.raw
     val inf = cell.inference
     val carrierColor = RfColors.forCarrier(inf.primaryGroup)
-    val tierColor = RfColors.forTier(inf.tier)
     val isServing = raw.connectionRole != ConnectionRole.NEIGHBOR || raw.isRegistered
     val spec = inf.spectrum
-    val bandLabel = spec?.bandLabel
-        ?: if (raw.isFromShizukuRilScan) "PLMN" else "—"
+    val bandLabel = spec?.bandLabel ?: if (raw.isFromShizukuRilScan) "PLMN" else "—"
     val ratDisplayLabel = SpectrumMath.carrierRatLabel(
         rat = raw.rat,
         carrierGroup = inf.primaryGroup,
@@ -1430,24 +1239,25 @@ private fun AntennaTelemetryCard(
     )
     val bandTierColor = when (bandTier) {
         "Low" -> RfColors.AccentTeal
-        "Mid" -> RfColors.AccentCyan
+        "Mid" -> RfColors.AccentSky
         "High" -> RfColors.AccentAmber
         else -> RfColors.TextSecondary
     }
+    val dbmColor = RfColors.forDbm(raw.primaryDbm)
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 10.dp)
+            .padding(start = 14.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (isServing) RfColors.BgCardElevated else RfColors.BgCard)
+            .background(if (isServing) RfColors.BgElevated else RfColors.BgSubtle)
             .border(
-                width = if (isServing) 1.2.dp else 1.dp,
-                color = if (isServing) carrierColor.copy(alpha = 0.60f) else RfColors.BorderSubtle,
+                width = 1.dp,
+                color = if (isServing) carrierColor.copy(alpha = 0.45f) else RfColors.BorderHairline,
                 shape = RoundedCornerShape(10.dp)
             )
             .clickable { onToggleExpand() }
-            .padding(horizontal = 11.dp, vertical = 9.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1456,32 +1266,26 @@ private fun AntennaTelemetryCard(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 if (isServing) {
                     Box(
                         modifier = Modifier
-                            .size(8.dp)
+                            .size(7.dp)
                             .clip(CircleShape)
-                            .background(RfColors.AccentEmerald)
+                            .background(RfColors.AccentMint)
                     )
                 }
                 Text(
                     text = ratDisplayLabel,
                     color = RfColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.ExtraBold,
                     fontSize = 14.sp
                 )
-                BadgePill(
-                    text = bandLabel,
-                    color = carrierColor
-                )
+                TagChip(text = bandLabel, color = carrierColor)
                 if (bandTier != null) {
-                    BadgePill(
-                        text = bandTier,
-                        color = bandTierColor
-                    )
+                    TagChip(text = bandTier, color = bandTierColor)
                 }
             }
 
@@ -1489,17 +1293,17 @@ private fun AntennaTelemetryCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                SignalBarsIndicator(level = raw.signalLevel, color = RfColors.forDbm(raw.primaryDbm))
+                LinearSignalMeter(dbm = raw.primaryDbm, color = dbmColor)
                 Text(
-                    text = raw.primaryDbm?.let { "$it dBm" } ?: "PLMN Hit",
-                    color = RfColors.forDbm(raw.primaryDbm),
+                    text = raw.primaryDbm?.let { "$it dBm" } ?: "PLMN",
+                    color = dbmColor,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp
+                    fontSize = 13.5.sp
                 )
                 Text(
                     text = if (expanded) "▴" else "▾",
-                    color = RfColors.TextSecondary,
+                    color = RfColors.TextMuted,
                     fontSize = 12.sp
                 )
             }
@@ -1507,43 +1311,8 @@ private fun AntennaTelemetryCard(
 
         if (expanded) {
             Spacer(modifier = Modifier.height(10.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    BadgePill(
-                        text = if (cell.alsoSeenOnSlots.size > 1) "SIM 1+2" else "SIM ${raw.simSlotIndex + 1}",
-                        color = if (raw.simSlotIndex == 0) RfColors.AccentCyan else RfColors.AccentEmerald
-                    )
-                    BadgePill(
-                        text = raw.connectionRole.label,
-                        color = if (isServing) RfColors.AccentEmerald else RfColors.TextSecondary
-                    )
-                    if (raw.isFromShizukuRilScan) {
-                        BadgePill(
-                            text = "SHIZUKU RIL",
-                            color = RfColors.AccentViolet
-                        )
-                    }
-                    if (raw.isNtnSatellite) {
-                        BadgePill(
-                            text = raw.ntRadioTechnology?.constantName ?: "NT_RADIO_TECHNOLOGY_UNKNOWN",
-                            color = RfColors.AccentTeal
-                        )
-                    }
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                BadgePill(text = inf.tier.shortBadge, color = tierColor)
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(color = RfColors.BorderHairline, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(10.dp))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1555,45 +1324,25 @@ private fun AntennaTelemetryCard(
                         text = inf.headlineCarrier,
                         color = carrierColor,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 14.sp
+                        fontSize = 13.5.sp
                     )
                     if (spec != null) {
                         Text(
                             text = spec.subBlockLabel,
-                            color = RfColors.TextPrimary,
-                            fontSize = 11.5.sp
-                        )
-                    } else if (raw.arfcn == null && raw.isFromShizukuRilScan) {
-                        Text(
-                            text = "Unmasked via Hardware PLMN Sweep",
-                            color = RfColors.TextPrimary,
+                            color = RfColors.TextSecondary,
                             fontSize = 11.5.sp
                         )
                     }
                 }
-                val qualityLine = buildList {
-                    raw.rsrqDb?.let { add("RSRQ $it dB") }
-                    raw.sinrDb?.let { add("SINR $it dB") }
-                }.joinToString(" • ")
-                if (qualityLine.isNotEmpty()) {
-                    Text(
-                        text = qualityLine,
-                        color = RfColors.TextSecondary,
-                        fontFamily = FontFamily.Monospace,
-                        fontSize = 11.sp
-                    )
-                }
+                TagChip(text = inf.tier.shortBadge, color = RfColors.forTier(inf.tier))
             }
 
-            Spacer(modifier = Modifier.height(9.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                inf.spectrum?.downlinkMhz?.let { mhz ->
-                    TelemetryKvChip("DL", "${SpectrumMath.formatMhz(mhz)} MHz")
-                }
+            // Clean 2-column structured telemetry grid
+            val telemetryRows = buildList {
+                add("SIM / Role" to "${if (cell.alsoSeenOnSlots.size > 1) "SIM 1+2" else "SIM ${raw.simSlotIndex + 1}"} · ${raw.connectionRole.label}")
+                inf.spectrum?.downlinkMhz?.let { add("Downlink" to "${SpectrumMath.formatMhz(it)} MHz") }
                 raw.arfcn?.let { ch ->
                     val chName = when (raw.rat) {
                         RatType.NR -> "NR-ARFCN"
@@ -1601,81 +1350,117 @@ private fun AntennaTelemetryCard(
                         RatType.WCDMA -> "UARFCN"
                         RatType.GSM -> "ARFCN"
                     }
-                    TelemetryKvChip(chName, ch.toString())
+                    add(chName to ch.toString())
                 }
                 raw.pciOrCode?.let { code ->
-                    val label = when (raw.rat) {
+                    val lbl = when (raw.rat) {
                         RatType.NR, RatType.LTE -> "PCI"
                         RatType.WCDMA -> "PSC"
                         RatType.GSM -> "BSIC"
                     }
-                    TelemetryKvChip(label, code.toString())
+                    add(lbl to code.toString())
                 }
-                raw.bandwidthKhz?.let { khz ->
-                    val bwMhz = SpectrumMath.formatMhz(khz / 1000.0)
-                    TelemetryKvChip("BW", "$bwMhz MHz")
-                }
+                raw.bandwidthKhz?.let { add("Bandwidth" to "${SpectrumMath.formatMhz(it / 1000.0)} MHz") }
                 raw.tacOrLac?.let { tac ->
-                    val label = if (raw.rat == RatType.NR || raw.rat == RatType.LTE) "TAC" else "LAC"
-                    TelemetryKvChip(label, tac.toString())
+                    val lbl = if (raw.rat == RatType.NR || raw.rat == RatType.LTE) "TAC" else "LAC"
+                    add(lbl to tac.toString())
                 }
                 raw.cellIdentityLong?.let { cid ->
-                    if (raw.rat == RatType.LTE) {
-                        val enb = cid shr 8
-                        val sector = cid and 0xFF
-                        TelemetryKvChip("eNB:Sec", "$enb:$sector")
-                    } else if (raw.rat == RatType.NR) {
-                        TelemetryKvChip("NCI", cid.toString())
-                    } else {
-                        TelemetryKvChip("CID", cid.toString())
+                    when (raw.rat) {
+                        RatType.LTE -> add("eNB : Sec" to "${cid shr 8}:${cid and 0xFF}")
+                        RatType.NR -> add("NCI" to cid.toString())
+                        else -> add("Cell ID" to cid.toString())
                     }
                 }
-                raw.primaryPlmn?.let { plmn ->
-                    TelemetryKvChip("SIB1 PLMN", plmn)
-                }
+                raw.primaryPlmn?.let { add("SIB1 PLMN" to it) }
                 if (inf.mocnPlmns.isNotEmpty()) {
-                    TelemetryKvChip("Extra PLMNs", inf.mocnPlmns.joinToString(","))
+                    add("Extra PLMNs" to inf.mocnPlmns.joinToString(", "))
                 }
-                if (raw.isNtnSatellite) {
-                    TelemetryKvChip("isUsingNonTerrestrialNetwork", raw.serviceStateNtnActive.toString())
-                    TelemetryKvChip("NtnSignalStrength", raw.ntnSignalStrengthLevel.constantName)
+                if (raw.rsrqDb != null || raw.sinrDb != null) {
+                    val q = listOfNotNull(
+                        raw.rsrqDb?.let { "RSRQ $it dB" },
+                        raw.sinrDb?.let { "SINR $it dB" }
+                    ).joinToString(" · ")
+                    add("Quality" to q)
                 }
                 raw.timingAdvance?.let { ta ->
-                    val estMeters = (ta * 78.12).toInt()
-                    TelemetryKvChip("TA", "$ta (~${estMeters}m RF)")
+                    add("Timing Adv" to "$ta (~${(ta * 78.12).toInt()}m)")
                 }
-                raw.cqi?.let { TelemetryKvChip("CQI", it.toString()) }
-                raw.csiSinrDb?.let { TelemetryKvChip("CSI-SINR", "$it dB") }
+                if (raw.isNtnSatellite) {
+                    add("NTN Tech" to (raw.ntRadioTechnology?.constantName ?: "UNKNOWN"))
+                    add("NTN Signal" to raw.ntnSignalStrengthLevel.constantName)
+                }
             }
 
-            Spacer(modifier = Modifier.height(9.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF0A111D))
-                    .padding(horizontal = 10.dp, vertical = 7.dp)
-            ) {
-                Text(
-                    text = inf.reasoning,
-                    color = RfColors.TextSecondary,
-                    fontSize = 11.sp,
-                    lineHeight = 15.sp
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (pair in telemetryRows.chunked(2)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        TelemetryGridCell(
+                            label = pair[0].first,
+                            value = pair[0].second,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (pair.size > 1) {
+                            TelemetryGridCell(
+                                label = pair[1].first,
+                                value = pair[1].second,
+                                modifier = Modifier.weight(1f)
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = inf.reasoning,
+                color = RfColors.TextSecondary,
+                fontSize = 11.sp,
+                lineHeight = 15.sp
+            )
         }
     }
 }
 
 @Composable
-private fun BadgePill(text: String, color: Color) {
+private fun TelemetryGridCell(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label.uppercase(),
+            color = RfColors.TextMuted,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp
+        )
+        Text(
+            text = value,
+            color = RfColors.TextPrimary,
+            fontSize = 11.5.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+@Composable
+private fun TagChip(text: String, color: Color) {
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(color.copy(alpha = 0.16f))
-            .border(1.dp, color.copy(alpha = 0.42f), RoundedCornerShape(6.dp))
-            .padding(horizontal = 7.dp, vertical = 2.5.dp)
+            .clip(RoundedCornerShape(5.dp))
+            .background(color.copy(alpha = 0.14f))
+            .padding(horizontal = 6.dp, vertical = 2.dp)
     ) {
         Text(
             text = text,
@@ -1688,48 +1473,25 @@ private fun BadgePill(text: String, color: Color) {
 }
 
 @Composable
-private fun TelemetryKvChip(key: String, value: String) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(Color(0xFF0B1320))
-            .border(1.dp, RfColors.BorderSubtle, RoundedCornerShape(6.dp))
-            .padding(horizontal = 7.dp, vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = "$key ",
-            color = RfColors.TextSecondary,
-            fontSize = 10.sp,
-            fontFamily = FontFamily.Monospace
-        )
-        Text(
-            text = value,
-            color = RfColors.TextPrimary,
-            fontSize = 10.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = FontFamily.Monospace
-        )
+private fun LinearSignalMeter(dbm: Int?, color: Color) {
+    val fillFrac = if (dbm == null) {
+        0.15f
+    } else {
+        ((dbm + 130f) / 70f).coerceIn(0.08f, 1f)
     }
-}
-
-@Composable
-private fun SignalBarsIndicator(level: Int, color: Color) {
-    val clamped = level.coerceIn(0, 4)
-    Canvas(modifier = Modifier.size(width = 18.dp, height = 14.dp)) {
-        val barCount = 4
-        val gap = 2.dp.toPx()
-        val barWidth = (size.width - gap * (barCount - 1)) / barCount
-        for (i in 0 until barCount) {
-            val frac = (i + 1) / barCount.toFloat()
-            val barHeight = size.height * (0.28f + 0.72f * frac)
-            val active = (i + 1) <= clamped
-            drawRoundRect(
-                color = if (active) color else Color(0xFF283548),
-                topLeft = Offset(x = i * (barWidth + gap), y = size.height - barHeight),
-                size = Size(width = barWidth, height = barHeight),
-                cornerRadius = CornerRadius(2f, 2f)
-            )
-        }
+    Box(
+        modifier = Modifier
+            .width(36.dp)
+            .height(5.dp)
+            .clip(RoundedCornerShape(50))
+            .background(RfColors.BorderHairline)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fillFrac)
+                .fillMaxHeight()
+                .clip(RoundedCornerShape(50))
+                .background(color)
+        )
     }
 }
