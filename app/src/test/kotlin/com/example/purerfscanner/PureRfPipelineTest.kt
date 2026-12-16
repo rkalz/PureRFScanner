@@ -254,11 +254,11 @@ class PureRfPipelineTest {
         assertEquals("5GUW", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 261, 28000.0))
         assertEquals("5G", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 5, 880.0))
 
-        assertEquals("5G UC", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 41, 2540.0))
+        assertEquals("5GUC", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 41, 2540.0))
         assertEquals("5G", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 71, 632.0))
-        assertEquals("4G LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 14, 763.0))
+        assertEquals("LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 14, 763.0))
         assertEquals("5GE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 30, 2355.0))
-        assertEquals("4G LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.TMOBILE, 71, 632.0))
+        assertEquals("LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.TMOBILE, 71, 632.0))
         assertEquals("LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.VERIZON, 13, 751.0))
 
         assertEquals("Low", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(71, 632.0))

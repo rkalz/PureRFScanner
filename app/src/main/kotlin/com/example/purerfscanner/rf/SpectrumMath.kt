@@ -616,15 +616,12 @@ object SpectrumMath {
         downlinkMhz: Double?
     ): String {
         if (rat == RatType.LTE) {
-            return when (carrierGroup) {
-                CarrierGroup.ATT -> {
-                    val isAtt5GeBand = (downlinkMhz != null && downlinkMhz >= 1900.0) ||
-                        bandNumber in setOf(2, 4, 25, 30, 46, 66)
-                    if (isAtt5GeBand) "5GE" else "4G LTE"
-                }
-                CarrierGroup.TMOBILE -> "4G LTE"
-                CarrierGroup.VERIZON -> "LTE"
-                else -> "LTE"
+            return if (carrierGroup == CarrierGroup.ATT) {
+                val isAtt5GeBand = (downlinkMhz != null && downlinkMhz >= 1900.0) ||
+                    bandNumber in setOf(2, 4, 25, 30, 46, 66)
+                if (isAtt5GeBand) "5GE" else "LTE"
+            } else {
+                "LTE"
             }
         }
         if (rat != RatType.NR) return rat.label
@@ -634,7 +631,7 @@ object SpectrumMath {
         return when (carrierGroup) {
             CarrierGroup.ATT -> "5G+"
             CarrierGroup.VERIZON -> "5GUW"
-            CarrierGroup.TMOBILE -> "5G UC"
+            CarrierGroup.TMOBILE -> "5GUC"
             else -> "5G"
         }
     }
