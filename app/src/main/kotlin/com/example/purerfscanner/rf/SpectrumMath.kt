@@ -23,6 +23,23 @@ object SpectrumMath {
         return row.band to round3(row.fDlLowMhz + 0.1 * (earfcn - row.nOffsDl))
     }
 
+    fun bandDownlinkMhzRange(rat: RatType, band: Int): ClosedFloatingPointRange<Double>? = when (rat) {
+        RatType.LTE -> {
+            val rows = SpectrumCatalog.lteBands.filter { it.band == band }
+            if (rows.isEmpty()) {
+                null
+            } else {
+                val low = rows.minOf { it.fDlLowMhz + 0.1 * (it.nStart - it.nOffsDl) }
+                val high = rows.maxOf { it.fDlLowMhz + 0.1 * (it.nEnd - it.nOffsDl) }
+                round3(low)..round3(high.coerceAtLeast(low))
+            }
+        }
+        RatType.NR -> SpectrumCatalog.nrBands.firstOrNull { it.band == band }?.let { row ->
+            row.minMhz..row.maxMhz.coerceAtLeast(row.minMhz)
+        }
+        else -> null
+    }
+
     fun isNbIotNtnChannel(earfcn: Int?, reportedBands: List<Int>): Boolean =
         reportedBands.any { it in SpectrumCatalog.lteNtnBandNumbers } ||
             (earfcn != null && SpectrumCatalog.lteBands.any { it.isNtn && earfcn in it.nStart..it.nEnd })

@@ -20,6 +20,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +34,7 @@ import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
 import com.example.purerfscanner.model.RilPhase
 import com.example.purerfscanner.rf.SpectrumMath
+import com.example.purerfscanner.shizuku.RilSweepCatalog
 import com.example.purerfscanner.shizuku.ShizukuConnectionState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -51,6 +53,18 @@ internal fun SpectrumSweepConsole(
     val isSweeping = shiz.rilScanActive || shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
     val phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(RilPhase.TOTAL_COUNT)
     val phaseIndex = shiz.rilPhaseIndex.coerceIn(1, phaseTotal)
+    val activeStage = remember(isSweeping, shiz.rilActiveStageLabel, shiz.state, state.allowedRats) {
+        if (!isSweeping) {
+            null
+        } else {
+            RilSweepCatalog.resolveStageByLabelOrId(shiz.rilActiveStageLabel)
+                ?: if (shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE || shiz.rilActiveStageLabel.isBlank()) {
+                    RilSweepCatalog.firstEnabledStage(state.allowedRats)
+                } else {
+                    null
+                }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -61,7 +75,11 @@ internal fun SpectrumSweepConsole(
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        SpectrumBandTimeline(isSweeping = isSweeping, cells = cells)
+        SpectrumBandTimeline(
+            isSweeping = isSweeping,
+            activeStage = activeStage,
+            cells = cells
+        )
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(

@@ -32,10 +32,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.purerfscanner.model.ConnectionRole
 import com.example.purerfscanner.model.ResolvedAntennaCell
+import com.example.purerfscanner.shizuku.RilStage
 import kotlin.math.ln
 
 private data class SpectrumTick(val mhz: Double, val label: String)
+
+internal data class SweepWindow(
+    val startFrac: Float,
+    val endFrac: Float
+) {
+    val widthFrac: Float
+        get() = endFrac - startFrac
+}
+
+internal data class PlottedCellPin(
+    val xFrac: Float,
+    val strengthFrac: Float,
+    val lineColor: Color,
+    val isConnected: Boolean,
+    val sortRank: Int
+)
 
 private val SPECTRUM_TICKS = listOf(
     SpectrumTick(600.0, "600M"),
@@ -49,14 +67,105 @@ private val SPECTRUM_TICKS = listOf(
 private val MIN_LOG_MHZ = ln(580.0)
 private val MAX_LOG_MHZ = ln(42000.0)
 
-private fun freqToXFraction(mhz: Double): Float =
+private const val MIN_AXIS_FRAC = 0.015f
+private const val MAX_AXIS_FRAC = 0.985f
+private const val DEFAULT_MIN_SWEEP_WINDOW_FRAC = 0.055f
+private const val RAW_CLUSTER_MERGE_GAP_FRAC = 0.008f
+private const val EXPANDED_WINDOW_MERGE_GAP_FRAC = 0.004f
+
+internal fun freqToXFraction(mhz: Double): Float =
     ((ln(mhz.coerceIn(580.0, 42000.0)) - MIN_LOG_MHZ) / (MAX_LOG_MHZ - MIN_LOG_MHZ))
         .toFloat()
         .coerceIn(0.02f, 0.98f)
 
+/**
+ * Converts active 3GPP downlink MHz intervals into one or more logarithmic x-axis sweep windows.
+ *
+ * - Contiguous bands (e.g., 700 MHz `B12/13/14/17`) merge before exaggeration.
+ * - Narrow bands/channels expand to at least [minWindowFrac] so the sweep window is clearly visible.
+ * - Disjoint bands (e.g., `n71 + n25` or `n258/n261 + n260`) remain separate simultaneous sweep bars.
+ */
+internal fun computeSweepWindows(
+    mhzRanges: List<ClosedFloatingPointRange<Double>>,
+    minWindowFrac: Float = DEFAULT_MIN_SWEEP_WINDOW_FRAC
+): List<SweepWindow> {
+    if (mhzRanges.isEmpty()) {
+        return listOf(SweepWindow(0.02f, 0.98f))
+    }
+
+    val rawSorted = mhzRanges
+        .map { r ->
+            val s = freqToXFraction(r.start)
+            val e = freqToXFraction(r.endInclusive).coerceAtLeast(s)
+            s to e
+        }
+        .sortedBy { it.first }
+
+    val rawMerged = ArrayList<Pair<Float, Float>>(rawSorted.size)
+    for ((s, e) in rawSorted) {
+        val last = rawMerged.lastOrNull()
+        if (last != null && s <= last.second + RAW_CLUSTER_MERGE_GAP_FRAC) {
+            rawMerged[rawMerged.lastIndex] = last.first to maxOf(last.second, e)
+        } else {
+            rawMerged += s to e
+        }
+    }
+
+    val expanded = rawMerged.map { (s, e) ->
+        val span = e - s
+        if (span >= minWindowFrac) {
+            s.coerceIn(MIN_AXIS_FRAC, MAX_AXIS_FRAC) to e.coerceIn(MIN_AXIS_FRAC, MAX_AXIS_FRAC)
+        } else {
+            val mid = (s + e) * 0.5f
+            var winStart = mid - minWindowFrac * 0.5f
+            var winEnd = mid + minWindowFrac * 0.5f
+            if (winStart < MIN_AXIS_FRAC) {
+                winEnd = (winEnd + (MIN_AXIS_FRAC - winStart)).coerceAtMost(MAX_AXIS_FRAC)
+                winStart = MIN_AXIS_FRAC
+            } else if (winEnd > MAX_AXIS_FRAC) {
+                winStart = (winStart - (winEnd - MAX_AXIS_FRAC)).coerceAtLeast(MIN_AXIS_FRAC)
+                winEnd = MAX_AXIS_FRAC
+            }
+            winStart to winEnd
+        }
+    }
+
+    val finalWindows = ArrayList<SweepWindow>(expanded.size)
+    for ((s, e) in expanded) {
+        val last = finalWindows.lastOrNull()
+        if (last != null && s <= last.endFrac + EXPANDED_WINDOW_MERGE_GAP_FRAC) {
+            finalWindows[finalWindows.lastIndex] = SweepWindow(last.startFrac, maxOf(last.endFrac, e))
+        } else {
+            finalWindows += SweepWindow(s, e)
+        }
+    }
+    return finalWindows
+}
+
+internal fun buildPlottedCellPins(cells: List<ResolvedAntennaCell>): List<PlottedCellPin> =
+    cells.mapNotNull { cell ->
+        val mhz = cell.inference.spectrum?.downlinkMhz ?: return@mapNotNull null
+        val dbm = cell.raw.primaryDbm ?: -115
+        val strengthFrac = ((dbm + 130f) / 70f).coerceIn(0.18f, 1f)
+        val isConnected = cell.raw.isServingOrRegistered
+        val rank = when {
+            cell.raw.connectionRole == ConnectionRole.PRIMARY_SERVING -> 2
+            isConnected -> 1
+            else -> 0
+        }
+        PlottedCellPin(
+            xFrac = freqToXFraction(mhz),
+            strengthFrac = strengthFrac,
+            lineColor = RfColors.forCarrier(cell.inference.primaryGroup),
+            isConnected = isConnected,
+            sortRank = rank
+        )
+    }.sortedWith(compareBy<PlottedCellPin> { it.sortRank }.thenBy { it.strengthFrac })
+
 @Composable
 internal fun SpectrumBandTimeline(
     isSweeping: Boolean,
+    activeStage: RilStage?,
     cells: List<ResolvedAntennaCell>
 ) {
     val cursorFrac = if (isSweeping) {
@@ -65,8 +174,8 @@ internal fun SpectrumBandTimeline(
             initialValue = 0f,
             targetValue = 1f,
             animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 2200, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart
+                animation = tween(durationMillis = 1450, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
             ),
             label = "cursorFrac"
         )
@@ -75,18 +184,15 @@ internal fun SpectrumBandTimeline(
         0f
     }
 
-    val plottedPoints = remember(cells) {
-        cells.mapNotNull { cell ->
-            val mhz = cell.inference.spectrum?.downlinkMhz ?: return@mapNotNull null
-            val dbm = cell.raw.primaryDbm ?: -115
-            val strengthFrac = ((dbm + 130f) / 70f).coerceIn(0.18f, 1f)
-            Triple(
-                freqToXFraction(mhz),
-                strengthFrac,
-                RfColors.forCarrier(cell.inference.primaryGroup)
-            )
+    val sweepWindows = remember(isSweeping, activeStage?.id) {
+        if (!isSweeping) {
+            emptyList()
+        } else {
+            computeSweepWindows(activeStage?.downlinkMhzRanges().orEmpty())
         }
     }
+
+    val plottedPoints = remember(cells) { buildPlottedCellPins(cells) }
 
     Column(
         modifier = Modifier
@@ -122,43 +228,80 @@ internal fun SpectrumBandTimeline(
             }
 
             if (isSweeping) {
-                val cx = cursorFrac * w
-                val glowW = 36.dp.toPx()
-                drawRect(
-                    brush = Brush.horizontalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            RfColors.AccentMint.copy(alpha = 0.25f),
-                            Color.Transparent
-                        ),
-                        startX = cx - glowW / 2f,
-                        endX = cx + glowW / 2f
-                    ),
-                    topLeft = Offset((cx - glowW / 2f).coerceAtLeast(0f), 0f),
-                    size = Size(glowW.coerceAtMost(w), baselineY)
-                )
-                drawLine(
-                    color = RfColors.AccentMint,
-                    start = Offset(cx, 0f),
-                    end = Offset(cx, baselineY),
-                    strokeWidth = 1.5.dp.toPx()
-                )
+                for (win in sweepWindows) {
+                    val x0 = win.startFrac * w
+                    val x1 = win.endFrac * w
+                    val winW = (x1 - x0).coerceAtLeast(2f)
+
+                    // Active band window backdrop & top/bottom rail markers
+                    drawRect(
+                        color = RfColors.AccentMint.copy(alpha = 0.075f),
+                        topLeft = Offset(x0, 0f),
+                        size = Size(winW, baselineY)
+                    )
+                    drawLine(
+                        color = RfColors.AccentMint.copy(alpha = 0.55f),
+                        start = Offset(x0, baselineY),
+                        end = Offset(x1, baselineY),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+
+                    // Local sweep cursor & glow clamped strictly within [x0, x1]
+                    val cx = x0 + cursorFrac * winW
+                    val glowHalf = (winW * 0.45f).coerceIn(8.dp.toPx(), 20.dp.toPx())
+                    val glowLeft = (cx - glowHalf).coerceAtLeast(x0)
+                    val glowRight = (cx + glowHalf).coerceAtMost(x1)
+                    if (glowRight > glowLeft) {
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    RfColors.AccentMint.copy(alpha = 0.30f),
+                                    Color.Transparent
+                                ),
+                                startX = cx - glowHalf,
+                                endX = cx + glowHalf
+                            ),
+                            topLeft = Offset(glowLeft, 0f),
+                            size = Size(glowRight - glowLeft, baselineY)
+                        )
+                    }
+                    drawLine(
+                        color = RfColors.AccentMint,
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, baselineY),
+                        strokeWidth = 1.5.dp.toPx()
+                    )
+                }
             }
 
-            for ((xFrac, heightFrac, color) in plottedPoints) {
-                val x = xFrac * w
-                val topY = baselineY - (baselineY - 6.dp.toPx()) * heightFrac
+            for (pin in plottedPoints) {
+                val x = pin.xFrac * w
+                val topY = baselineY - (baselineY - 6.dp.toPx()) * pin.strengthFrac
                 drawLine(
-                    color = color.copy(alpha = 0.85f),
+                    color = if (pin.isConnected) pin.lineColor else pin.lineColor.copy(alpha = 0.82f),
                     start = Offset(x, baselineY),
                     end = Offset(x, topY),
-                    strokeWidth = 2.5.dp.toPx()
+                    strokeWidth = (if (pin.isConnected) 2.8.dp else 2.4.dp).toPx()
                 )
-                drawCircle(
-                    color = color,
-                    radius = 3.dp.toPx(),
-                    center = Offset(x, topY)
-                )
+                if (pin.isConnected) {
+                    drawCircle(
+                        color = RfColors.BgDeep,
+                        radius = 4.5.dp.toPx(),
+                        center = Offset(x, topY)
+                    )
+                    drawCircle(
+                        color = RfColors.AccentMint,
+                        radius = 3.4.dp.toPx(),
+                        center = Offset(x, topY)
+                    )
+                } else {
+                    drawCircle(
+                        color = pin.lineColor,
+                        radius = 2.8.dp.toPx(),
+                        center = Offset(x, topY)
+                    )
+                }
             }
         }
 

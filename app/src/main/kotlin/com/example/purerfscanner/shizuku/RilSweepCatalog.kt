@@ -7,6 +7,7 @@ import com.example.purerfscanner.model.RilPhase
 import com.example.purerfscanner.rf.PreferredNetworkFilter
 import com.example.purerfscanner.rf.RfResourceTables
 import com.example.purerfscanner.rf.RfResourceTables.nullIfDash
+import com.example.purerfscanner.rf.SpectrumMath
 
 enum class RilAccessRat(
     val androidAccessNetworkType: Int,
@@ -36,6 +37,25 @@ data class RilStage(
             channels.toIntArray()
         )
     )
+
+    fun downlinkMhzRanges(): List<ClosedFloatingPointRange<Double>> {
+        if (channels.isNotEmpty()) {
+            val channelMhz = channels.mapNotNull { ch ->
+                when (accessRat) {
+                    RilAccessRat.EUTRAN -> SpectrumMath.earfcnToBandAndMhz(ch)?.second
+                    RilAccessRat.NGRAN -> SpectrumMath.nrArfcnToMhz(ch)
+                }
+            }
+            if (channelMhz.isNotEmpty()) {
+                return channelMhz.map { mhz ->
+                    (mhz - 2.5).coerceAtLeast(1.0)..(mhz + 2.5)
+                }
+            }
+        }
+        return bands.mapNotNull { band ->
+            SpectrumMath.bandDownlinkMhzRange(accessRat.ratType, band)
+        }
+    }
 }
 
 /**
@@ -65,6 +85,15 @@ object RilSweepCatalog {
 
     val entryStage: RilStage
         get() = stages.values.first()
+
+    fun resolveStageByLabelOrId(token: String?): RilStage? {
+        val cleaned = token?.trim()
+            ?.removePrefix("Modem busy · Retrying ")
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return null
+        return stages[cleaned] ?: stages.values.firstOrNull { it.label.equals(cleaned, ignoreCase = true) }
+    }
 
     fun firstEnabledStage(allowedRats: Set<RatType> = PreferredNetworkFilter.ALL_RATS): RilStage? =
         nextEnabledStage(entryStage.id, allowedRats)

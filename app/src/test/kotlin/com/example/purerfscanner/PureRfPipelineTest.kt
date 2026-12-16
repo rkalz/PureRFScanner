@@ -582,4 +582,62 @@ class PureRfPipelineTest {
         assertFalse(report.contains("Air-Gapped", ignoreCase = true))
         assertTrue(report.contains("Permissions Audit: INTERNET=false, GPS=0"))
     }
+
+    @Test
+    fun spectrumBandTimeline_resolvesExaggeratedAndDisjointMultiBandSweepWindowsAndConnectedPins() {
+        // Every stage in ril_stages.tsv resolves valid 3GPP downlink MHz ranges
+        for (stage in RilSweepCatalog.stages.values) {
+            val ranges = stage.downlinkMhzRanges()
+            assertTrue("Stage ${stage.id} had empty MHz ranges", ranges.isNotEmpty())
+        }
+
+        // Narrow channel-locked stage (Starlink B25 G-block EARFCNs 8655..8675 -> ~1991.5..1993.5 MHz)
+        // exaggerates to a single visible >= 5.5% sweep window centered near 1.99 GHz
+        val starlinkStage = RilSweepCatalog.stages.getValue("p2_starlink_b25_ch")
+        val starlinkWins = com.example.purerfscanner.ui.computeSweepWindows(starlinkStage.downlinkMhzRanges())
+        assertEquals(1, starlinkWins.size)
+        assertTrue(starlinkWins.single().widthFrac >= 0.054f)
+        val center1992 = com.example.purerfscanner.ui.freqToXFraction(1992.5)
+        assertTrue(center1992 in starlinkWins.single().startFrac..starlinkWins.single().endFrac)
+
+        // Disjoint 2-band stage: T-Mobile n71 (600 MHz) + n25 (1900 MHz) -> 2 separate non-overlapping sweep bars
+        val tmoLowMid = RilSweepCatalog.stages.getValue("p1_nr_tmobile_lp")
+        val tmoWins = com.example.purerfscanner.ui.computeSweepWindows(tmoLowMid.downlinkMhzRanges())
+        assertEquals(2, tmoWins.size)
+        assertTrue(tmoWins[0].endFrac < tmoWins[1].startFrac)
+
+        // Disjoint 3-cluster stage: AT&T/Verizon LTE (700/850 MHz + 2.3 GHz B30 + 3.6 GHz B48) -> 3 separate sweep bars
+        val avLte = RilSweepCatalog.stages.getValue("p1_lte_foreign_excl")
+        val avWins = com.example.purerfscanner.ui.computeSweepWindows(avLte.downlinkMhzRanges())
+        assertEquals(3, avWins.size)
+        assertTrue(avWins[0].endFrac < avWins[1].startFrac && avWins[1].endFrac < avWins[2].startFrac)
+
+        // Disjoint FR2 mmWave stage: n258/n261 (24-28 GHz) + n260 (39 GHz) -> 2 separate mmWave sweep bars
+        val mmwStage = RilSweepCatalog.stages.getValue("p1_nr_mmwave")
+        val mmwWins = com.example.purerfscanner.ui.computeSweepWindows(mmwStage.downlinkMhzRanges())
+        assertEquals(2, mmwWins.size)
+        assertTrue(mmwWins[0].endFrac < mmwWins[1].startFrac)
+
+        // Stage lookup handles live label and "Modem busy · Retrying ..." prefix
+        assertEquals("p1_nr_tmobile_lp", RilSweepCatalog.resolveStageByLabelOrId(tmoLowMid.label)?.id)
+        assertEquals(
+            "p1_nr_tmobile_lp",
+            RilSweepCatalog.resolveStageByLabelOrId("Modem busy · Retrying ${tmoLowMid.label}")?.id
+        )
+
+        // Plotted pins sort connected pins last (on top) with isConnected = true and carrier lineColor intact
+        val engine = PureRfInferenceEngine()
+        val pins = com.example.purerfscanner.ui.buildPlottedCellPins(
+            engine.processScanBatch(
+                listOf(
+                    sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR, mcc = "311", mnc = "480", arfcn = 648672, pci = 318, dbm = -72, fromRil = true),
+                    sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000, pci = 509, dbm = -88)
+                )
+            )
+        )
+        assertEquals(2, pins.size)
+        assertFalse(pins[0].isConnected)
+        assertTrue(pins[1].isConnected)
+        assertEquals(com.example.purerfscanner.ui.RfColors.forCarrier(CarrierGroup.TMOBILE), pins[1].lineColor)
+    }
 }

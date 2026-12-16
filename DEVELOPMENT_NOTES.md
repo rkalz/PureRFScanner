@@ -1,10 +1,16 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.4`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.5`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. Manual-Only Background Scan Completion, Local Notifications & Wording Cleanup (`v2.8.4`)
+### 0. Band-Locked Multi-Window Spectrum Sweep Bars & Green-Tipped Connected Pins (`v2.8.5`)
+- **Range-Locked Sweep Windows (`SpectrumBandTimeline`, `RilSweepCatalog`, `SpectrumMath`):** Instead of sweeping one cursor endlessly across the entire `600 MHz – 39 GHz` bar regardless of what the modem is probing, `RilStage.downlinkMhzRanges()` maps each active stage's 3GPP channels/bands from `eutra_bands.tsv` and `nr_bands.tsv` into exact logarithmic x-axis windows via `computeSweepWindows()`. Narrow bands/channels expand to a visible `5.5%` minimum window width, contiguous bands merge before exaggeration, and disjoint multi-band stages (such as `n71 + n25`, `n255 + n256`, `B13/14/17/5 + B30 + B48`, and `n258/n261 + n260`) render **2–3 simultaneous synchronized sweep bars** strictly inside the active spectrum slices.
+- **Connected Pin Green Dot:** Connected serving pins (`isServingOrRegistered`) on `SpectrumBandTimeline` now keep their carrier-colored vertical stem, draw on top of neighbor pins, and render a vibrant green dot (`RfColors.AccentMint` with a dark `BgDeep` collar) at the top of the stem.
+
+---
+
+### 0a. Manual-Only Background Scan Completion, Local Notifications & Wording Cleanup (`v2.8.4`)
 - **Background Manual Sweeps (`BackgroundScanPolicy`, `RfSweepForegroundService`, `PureRfViewModel`):** Single-shot manual scans (`!continuousScanEnabled`) initiated in the foreground now promote a location-typed Foreground Service during `MainActivity.onPause()`, display a silent live progress notification (`Phase X/5 · <Stage> · Ys left`) with a **Stop** button, automatically tear down the foreground service as soon as Phase 5 finishes, and post a high-priority local completion notification summarizing the discovered towers/operators (opening `singleTop` `MainActivity` directly to the results). **Continuous Mode** (`continuousScanEnabled == true`) is strictly blocked from running in the background and pauses immediately on `onStop()`.
 - **Removed "Air-Gapped" Wording:** Replaced inaccurate "air-gapped" / "zero-network" phrasing across `RfReportFormatter`, `InstrumentTopBar`, `SimStatusCards`, `AndroidManifest.xml`, and `README.md` with accurate "zero-internet / no `INTERNET` permission" terminology (since the handset itself is attached to public cellular networks).
 
