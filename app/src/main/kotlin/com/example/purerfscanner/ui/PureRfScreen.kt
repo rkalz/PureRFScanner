@@ -88,10 +88,9 @@ import kotlin.math.sin
 fun PureRfScreen(viewModel: PureRfViewModel) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var showAuditDetails by remember { mutableStateOf(false) }
     var showTechDiagnostics by remember { mutableStateOf(false) }
     var expandedCellKeys by remember { mutableStateOf(setOf<String>()) }
-    var collapsedMnoGroups by remember { mutableStateOf(setOf<CarrierGroup>()) }
+    var expandedMnoGroups by remember { mutableStateOf(setOf<CarrierGroup>()) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -141,36 +140,20 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
-                TopHeaderSection(
+                UnifiedScanSection(
                     state = state,
+                    showTechDiagnostics = showTechDiagnostics,
+                    onToggleTechDiagnostics = { showTechDiagnostics = !showTechDiagnostics },
                     onScanNow = { viewModel.triggerManualScan() },
+                    onStopSweep = { viewModel.stopShizukuRilSweep() },
+                    onClearSweep = { viewModel.clearShizukuRilSweep() },
+                    onAuthorize = { viewModel.authorizeShizuku() },
                     onToggleDemo = { viewModel.toggleDemoMode() },
                     onCopyReport = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cm.setPrimaryClip(ClipData.newPlainText("Pure-RF Report", viewModel.buildPlainTextReport()))
                         Toast.makeText(context, "Copied RF report to clipboard", Toast.LENGTH_SHORT).show()
                     }
-                )
-            }
-
-            item {
-                ShizukuRilPanel(
-                    state = state,
-                    showTechDiagnostics = showTechDiagnostics,
-                    onToggleTechDiagnostics = { showTechDiagnostics = !showTechDiagnostics },
-                    onAuthorize = { viewModel.authorizeShizuku() },
-                    onStartSweep = { viewModel.startShizukuRilSweep() },
-                    onStopSweep = { viewModel.stopShizukuRilSweep() },
-                    onClearSweep = { viewModel.clearShizukuRilSweep() }
-                )
-            }
-
-            item {
-                SecurityAndCacheStrip(
-                    state = state,
-                    expanded = showAuditDetails,
-                    onToggleExpand = { showAuditDetails = !showAuditDetails },
-                    onClearCache = { viewModel.clearRfCache() }
                 )
             }
 
@@ -198,13 +181,15 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
             }
 
             if (state.subscriptions.isNotEmpty()) {
-                item {
-                    ScanModeReadinessCard(
-                        assessment = state.scanModeAssessment,
-                        onOpenNetworkSettings = { subId ->
-                            openOperatorSelectionSettings(context, subId)
-                        }
-                    )
+                if (!state.scanModeAssessment.readiness.isOptimal) {
+                    item {
+                        ScanModeReadinessCard(
+                            assessment = state.scanModeAssessment,
+                            onOpenNetworkSettings = { subId ->
+                                openOperatorSelectionSettings(context, subId)
+                            }
+                        )
+                    }
                 }
                 item {
                     DualSimOverviewRow(
@@ -232,16 +217,16 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
 
             val groupedMnoCells = groupAndSortAntennae(filteredCells, state.subscriptions)
             for (group in groupedMnoCells) {
-                val isGroupExpanded = group.carrierGroup !in collapsedMnoGroups
+                val isGroupExpanded = group.carrierGroup in expandedMnoGroups
                 item(key = "mno-header:${group.carrierGroup.name}") {
                     MnoGroupHeader(
                         group = group,
                         expanded = isGroupExpanded,
                         onToggleExpand = {
-                            collapsedMnoGroups = if (isGroupExpanded) {
-                                collapsedMnoGroups + group.carrierGroup
+                            expandedMnoGroups = if (isGroupExpanded) {
+                                expandedMnoGroups - group.carrierGroup
                             } else {
-                                collapsedMnoGroups - group.carrierGroup
+                                expandedMnoGroups + group.carrierGroup
                             }
                         }
                     )
@@ -277,17 +262,24 @@ private fun formatElapsedMmSs(seconds: Int): String {
     return "%02d:%02d".format(mins, secs)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TopHeaderSection(
+private fun UnifiedScanSection(
     state: PureRfUiState,
+    showTechDiagnostics: Boolean,
+    onToggleTechDiagnostics: () -> Unit,
     onScanNow: () -> Unit,
+    onStopSweep: () -> Unit,
+    onClearSweep: () -> Unit,
+    onAuthorize: () -> Unit,
     onToggleDemo: () -> Unit,
     onCopyReport: () -> Unit
 ) {
-    val rilSweeping = state.shizuku.rilScanActive ||
-        state.shizuku.state == ShizukuConnectionState.BINDING_USER_SERVICE
+    val shiz = state.shizuku
+    val isActivelySweeping = shiz.rilScanActive ||
+        shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
 
-    val inf = rememberInfiniteTransition(label = "topScanBar")
+    val inf = rememberInfiniteTransition(label = "unifiedScanBar")
     val sweepFrac by inf.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
@@ -307,19 +299,40 @@ private fun TopHeaderSection(
         label = "beaconAlpha"
     )
 
-    val accentColor = if (rilSweeping) RfColors.AccentEmerald else RfColors.AccentCyan
+    val borderColor = when (shiz.state) {
+        ShizukuConnectionState.READY -> if (isActivelySweeping) RfColors.AccentEmerald else RfColors.AccentCyan
+        ShizukuConnectionState.PERMISSION_REQUIRED -> RfColors.AccentAmber
+        ShizukuConnectionState.BINDING_USER_SERVICE -> RfColors.AccentCyan
+        ShizukuConnectionState.NOT_RUNNING -> RfColors.BorderSubtle
+    }
+    val accentColor = if (isActivelySweeping) RfColors.AccentEmerald else RfColors.AccentCyan
+
+    val detectedCarrierGroups = remember(state.allCells, shiz.rilDiscoveredPlmns) {
+        val groups = linkedSetOf<CarrierGroup>()
+        for (c in state.allCells) {
+            val g = c.inference.primaryGroup
+            if (g != CarrierGroup.MULTIPLE && g != CarrierGroup.UNKNOWN) {
+                groups += g
+            }
+        }
+        for (plmn in shiz.rilDiscoveredPlmns) {
+            PlmnRegistry.resolve(plmn)?.group?.let { groups += it }
+        }
+        groups
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(RfColors.BgCard)
+            .background(if (isActivelySweeping) Color(0xFF0C1A24) else RfColors.BgCard)
             .border(
-                width = if (rilSweeping) 1.3.dp else 1.dp,
-                color = if (rilSweeping) RfColors.AccentEmerald.copy(alpha = 0.65f) else RfColors.BorderSubtle,
+                width = if (isActivelySweeping) 1.4.dp else 1.1.dp,
+                color = borderColor.copy(alpha = if (isActivelySweeping) 0.80f else 0.55f),
                 shape = RoundedCornerShape(14.dp)
             )
-            .padding(14.dp)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -329,7 +342,7 @@ private fun TopHeaderSection(
             Column(modifier = Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.size(18.dp)) {
-                        if (rilSweeping) {
+                        if (isActivelySweeping) {
                             Box(
                                 modifier = Modifier
                                     .size(16.dp)
@@ -354,27 +367,26 @@ private fun TopHeaderSection(
                 }
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = if (rilSweeping) {
-                        "MNO + NTN SWEEP IN PROGRESS (${formatElapsedMmSs(state.shizuku.rilElapsedSeconds)})"
+                    text = if (isActivelySweeping) {
+                        "MNO + NTN SWEEP IN PROGRESS (${formatElapsedMmSs(shiz.rilElapsedSeconds)})"
                     } else {
                         "ON-DEMAND SWEEP • Last scan ${state.lastScanTimeFormatted}"
                     },
-                    color = if (rilSweeping) RfColors.AccentEmerald else RfColors.TextSecondary,
+                    color = if (isActivelySweeping) RfColors.AccentEmerald else RfColors.TextSecondary,
                     fontSize = 11.5.sp,
-                    fontWeight = if (rilSweeping) FontWeight.SemiBold else FontWeight.Normal
+                    fontWeight = if (isActivelySweeping) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
 
-            if (rilSweeping) {
+            if (isActivelySweeping) {
                 BadgePill(
-                    text = "SWEEPING P${state.shizuku.rilPhaseIndex}/${state.shizuku.rilPhaseTotal}",
+                    text = "SWEEPING P${shiz.rilPhaseIndex}/${shiz.rilPhaseTotal}",
                     color = RfColors.AccentEmerald
                 )
             }
         }
 
-        if (rilSweeping) {
-            Spacer(modifier = Modifier.height(10.dp))
+        if (isActivelySweeping) {
             AnimatedSpectrumActivityBar(
                 progressFraction = sweepFrac,
                 primaryColor = RfColors.AccentEmerald,
@@ -383,28 +395,142 @@ private fun TopHeaderSection(
             )
         }
 
-        Spacer(modifier = Modifier.height(11.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                BadgePill(
+                    text = when (shiz.state) {
+                        ShizukuConnectionState.READY ->
+                            if (shiz.rilScanActive) "SWEEPING MNO + NTN" else "UNIFIED RIL READY"
+                        ShizukuConnectionState.PERMISSION_REQUIRED -> "SHIZUKU DETECTED"
+                        ShizukuConnectionState.BINDING_USER_SERVICE -> "STARTING DAEMON..."
+                        ShizukuConnectionState.NOT_RUNNING -> "SHIZUKU OFFLINE"
+                    },
+                    color = when (shiz.state) {
+                        ShizukuConnectionState.READY -> if (shiz.rilScanActive) RfColors.AccentEmerald else RfColors.AccentViolet
+                        ShizukuConnectionState.PERMISSION_REQUIRED -> RfColors.AccentAmber
+                        ShizukuConnectionState.BINDING_USER_SERVICE -> RfColors.AccentCyan
+                        ShizukuConnectionState.NOT_RUNNING -> RfColors.TextSecondary
+                    }
+                )
+                if (shiz.rilDiscoveredCount > 0) {
+                    BadgePill(
+                        text = "${shiz.rilDiscoveredCount} RIL HITS",
+                        color = RfColors.AccentCyan
+                    )
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (shiz.state == ShizukuConnectionState.READY) {
+                    Text(
+                        text = if (showTechDiagnostics) "Hide NTN/RIL Log" else "NTN/RIL Log",
+                        color = RfColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.clickable { onToggleTechDiagnostics() }
+                    )
+                }
+                if (shiz.rilDiscoveredCount > 0 && !shiz.rilScanActive) {
+                    Text(
+                        text = "Clear",
+                        color = RfColors.AccentRose,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.clickable { onClearSweep() }
+                    )
+                }
+            }
+        }
+
+        if (shiz.state == ShizukuConnectionState.READY || shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE) {
+            LiveRadarAndStageVisualizer(
+                isSweeping = isActivelySweeping,
+                phaseIndex = shiz.rilPhaseIndex.coerceIn(1, shiz.rilPhaseTotal.coerceAtLeast(1)),
+                phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(3),
+                elapsedSeconds = shiz.rilElapsedSeconds,
+                stageLabel = shiz.rilActiveStageLabel.ifBlank {
+                    if (isActivelySweeping) "Initializing MediaTek RIL MNO + NTN Sweep..."
+                    else "Idle — All MNO & 3GPP NTN bands ready"
+                },
+                totalCellsCount = state.allCells.size,
+                rilHitsCount = shiz.rilDiscoveredCount,
+                detectedGroups = detectedCarrierGroups
+            )
+
+            LiveCarrierCoverageStrip(
+                isSweeping = isActivelySweeping,
+                detectedGroups = detectedCarrierGroups
+            )
+        } else {
+            Text(
+                text = shiz.rilStatusMessage,
+                color = RfColors.TextSecondary,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp
+            )
+        }
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Button(
-                onClick = onScanNow,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = RfColors.AccentCyan,
-                    contentColor = Color(0xFF03131D)
-                ),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = "Scan All Now",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                )
+            if (!isActivelySweeping) {
+                Button(
+                    onClick = onScanNow,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RfColors.AccentCyan,
+                        contentColor = Color(0xFF03131D)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "Scan All Now",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onStopSweep,
+                    border = BorderStroke(1.dp, RfColors.AccentRose.copy(alpha = 0.75f)),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = "Stop Sweep",
+                        color = RfColors.AccentRose,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.5.sp
+                    )
+                }
+            }
+
+            if (shiz.state == ShizukuConnectionState.PERMISSION_REQUIRED) {
+                Button(
+                    onClick = onAuthorize,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = RfColors.AccentAmber,
+                        contentColor = Color(0xFF1A1100)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Authorize Shizuku", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
             }
 
             OutlinedButton(
@@ -437,6 +563,45 @@ private fun TopHeaderSection(
                         fontSize = 12.sp
                     )
                 }
+            }
+        }
+
+        if (shiz.physicalChannels.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                for (pc in shiz.physicalChannels.take(6)) {
+                    val bwMhz = SpectrumMath.formatMhz(pc.bandwidthKhz / 1000.0)
+                    TelemetryKvChip(
+                        key = "${pc.ratLabel}${pc.band?.let { " B$it" } ?: ""}",
+                        value = "${bwMhz}MHz${pc.pci?.let { " PCI $it" } ?: ""}"
+                    )
+                }
+            }
+        }
+
+        if (showTechDiagnostics) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF080D18))
+                    .border(1.dp, RfColors.BorderSubtle, RoundedCornerShape(8.dp))
+                    .padding(9.dp)
+            ) {
+                Text(
+                    text = buildString {
+                        appendLine(shiz.rilStatusMessage)
+                        if (shiz.modemFiDiagnostics.isNotEmpty()) {
+                            append(shiz.modemFiDiagnostics)
+                        }
+                    }.trim(),
+                    color = RfColors.AccentCyan,
+                    fontSize = 10.5.sp,
+                    lineHeight = 14.5.sp,
+                    fontFamily = FontFamily.Monospace
+                )
             }
         }
     }
@@ -479,251 +644,6 @@ private fun AnimatedSpectrumActivityBar(
             ),
             cornerRadius = CornerRadius(h / 2f, h / 2f)
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ShizukuRilPanel(
-    state: PureRfUiState,
-    showTechDiagnostics: Boolean,
-    onToggleTechDiagnostics: () -> Unit,
-    onAuthorize: () -> Unit,
-    onStartSweep: () -> Unit,
-    onStopSweep: () -> Unit,
-    onClearSweep: () -> Unit
-) {
-    val shiz = state.shizuku
-    val isActivelySweeping = shiz.rilScanActive || shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
-
-    val borderColor = when (shiz.state) {
-        ShizukuConnectionState.READY -> if (shiz.rilScanActive) RfColors.AccentEmerald else RfColors.AccentViolet
-        ShizukuConnectionState.PERMISSION_REQUIRED -> RfColors.AccentAmber
-        ShizukuConnectionState.BINDING_USER_SERVICE -> RfColors.AccentCyan
-        ShizukuConnectionState.NOT_RUNNING -> RfColors.BorderSubtle
-    }
-
-    val detectedCarrierGroups = remember(state.allCells, shiz.rilDiscoveredPlmns) {
-        val groups = linkedSetOf<CarrierGroup>()
-        for (c in state.allCells) {
-            val g = c.inference.primaryGroup
-            if (g != CarrierGroup.MULTIPLE && g != CarrierGroup.UNKNOWN) {
-                groups += g
-            }
-        }
-        for (plmn in shiz.rilDiscoveredPlmns) {
-            PlmnRegistry.resolve(plmn)?.group?.let { groups += it }
-        }
-        groups
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (isActivelySweeping) Color(0xFF0C1A24) else Color(0xFF111629))
-            .border(
-                width = if (isActivelySweeping) 1.5.dp else 1.2.dp,
-                color = borderColor.copy(alpha = if (isActivelySweeping) 0.85f else 0.65f),
-                shape = RoundedCornerShape(14.dp)
-            )
-            .padding(13.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                BadgePill(
-                    text = when (shiz.state) {
-                        ShizukuConnectionState.READY ->
-                            if (shiz.rilScanActive) "SWEEPING MNO + NTN" else "UNIFIED RIL READY"
-                        ShizukuConnectionState.PERMISSION_REQUIRED -> "SHIZUKU DETECTED"
-                        ShizukuConnectionState.BINDING_USER_SERVICE -> "STARTING DAEMON..."
-                        ShizukuConnectionState.NOT_RUNNING -> "SHIZUKU OFFLINE"
-                    },
-                    color = borderColor
-                )
-                if (shiz.rilDiscoveredCount > 0) {
-                    BadgePill(
-                        text = "${shiz.rilDiscoveredCount} RIL HITS",
-                        color = RfColors.AccentCyan
-                    )
-                }
-            }
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (shiz.state == ShizukuConnectionState.READY) {
-                    Text(
-                        text = if (showTechDiagnostics) "Hide NTN/RIL Log" else "NTN/RIL Log",
-                        color = RfColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier.clickable { onToggleTechDiagnostics() }
-                    )
-                }
-                if (shiz.rilDiscoveredCount > 0 && !shiz.rilScanActive) {
-                    Text(
-                        text = "Clear",
-                        color = RfColors.AccentRose,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { onClearSweep() }
-                    )
-                }
-            }
-        }
-
-        Text(
-            text = "Unified MNO + Non-Terrestrial Network (NTN) Hardware Sweep",
-            color = RfColors.TextPrimary,
-            fontWeight = FontWeight.Bold,
-            fontSize = 13.5.sp
-        )
-
-        when (shiz.state) {
-            ShizukuConnectionState.PERMISSION_REQUIRED -> {
-                Text(
-                    text = shiz.rilStatusMessage,
-                    color = RfColors.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                )
-                Button(
-                    onClick = onAuthorize,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = RfColors.AccentAmber,
-                        contentColor = Color(0xFF1A1100)
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
-                    shape = RoundedCornerShape(9.dp)
-                ) {
-                    Text("Authorize Shizuku Access", fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                }
-            }
-
-            ShizukuConnectionState.BINDING_USER_SERVICE,
-            ShizukuConnectionState.READY -> {
-                LiveRadarAndStageVisualizer(
-                    isSweeping = isActivelySweeping,
-                    phaseIndex = shiz.rilPhaseIndex.coerceIn(1, shiz.rilPhaseTotal.coerceAtLeast(1)),
-                    phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(3),
-                    elapsedSeconds = shiz.rilElapsedSeconds,
-                    stageLabel = shiz.rilActiveStageLabel.ifBlank {
-                        if (isActivelySweeping) "Initializing MediaTek RIL MNO + NTN Sweep..."
-                        else "Idle — All MNO & 3GPP NTN bands ready"
-                    },
-                    totalCellsCount = state.allCells.size,
-                    rilHitsCount = shiz.rilDiscoveredCount,
-                    detectedGroups = detectedCarrierGroups
-                )
-
-                LiveCarrierCoverageStrip(
-                    isSweeping = isActivelySweeping,
-                    detectedGroups = detectedCarrierGroups
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    if (!shiz.rilScanActive) {
-                        Button(
-                            onClick = onStartSweep,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = RfColors.AccentEmerald,
-                                contentColor = Color(0xFF031A12)
-                            ),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = "Sweep All MNO + NTN Bands",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.5.sp
-                            )
-                        }
-                    } else {
-                        OutlinedButton(
-                            onClick = onStopSweep,
-                            border = BorderStroke(1.dp, RfColors.AccentRose.copy(alpha = 0.75f)),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                            shape = RoundedCornerShape(10.dp)
-                        ) {
-                            Text(
-                                text = "Stop Hardware Sweep",
-                                color = RfColors.AccentRose,
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Infrastructure Only (Zero MVNOs)",
-                        color = RfColors.TextSecondary,
-                        fontSize = 11.sp
-                    )
-                }
-
-                if (shiz.physicalChannels.isNotEmpty()) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        for (pc in shiz.physicalChannels.take(6)) {
-                            val bwMhz = SpectrumMath.formatMhz(pc.bandwidthKhz / 1000.0)
-                            TelemetryKvChip(
-                                key = "${pc.ratLabel}${pc.band?.let { " B$it" } ?: ""}",
-                                value = "${bwMhz}MHz${pc.pci?.let { " PCI $it" } ?: ""}"
-                            )
-                        }
-                    }
-                }
-
-                if (showTechDiagnostics) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF080D18))
-                            .border(1.dp, RfColors.BorderSubtle, RoundedCornerShape(8.dp))
-                            .padding(9.dp)
-                    ) {
-                        Text(
-                            text = buildString {
-                                appendLine(shiz.rilStatusMessage)
-                                if (shiz.modemFiDiagnostics.isNotEmpty()) {
-                                    append(shiz.modemFiDiagnostics)
-                                }
-                            }.trim(),
-                            color = RfColors.AccentCyan,
-                            fontSize = 10.5.sp,
-                            lineHeight = 14.5.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
-                    }
-                }
-            }
-
-            ShizukuConnectionState.NOT_RUNNING -> {
-                Text(
-                    text = shiz.rilStatusMessage,
-                    color = RfColors.TextSecondary,
-                    fontSize = 11.5.sp,
-                    lineHeight = 16.sp
-                )
-            }
-        }
     }
 }
 
@@ -1053,91 +973,6 @@ private fun LiveCarrierCoverageStrip(
                     fontWeight = if (found) FontWeight.Bold else FontWeight.Normal,
                     fontFamily = FontFamily.Monospace
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SecurityAndCacheStrip(
-    state: PureRfUiState,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
-    onClearCache: () -> Unit
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0B1422))
-            .border(1.dp, Color(0xFF1D3557), RoundedCornerShape(12.dp))
-            .clickable { onToggleExpand() }
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                BadgePill(
-                    text = if (!state.securityAudit.hasInternetPermission) "ZERO INTERNET" else "WARN: NET",
-                    color = if (!state.securityAudit.hasInternetPermission) RfColors.AccentEmerald else RfColors.AccentRose
-                )
-                BadgePill(text = "INFRA + AOSP NTN", color = RfColors.AccentTeal)
-                BadgePill(
-                    text = "RF CACHE: ${state.cacheEntries.size} CH",
-                    color = RfColors.AccentViolet
-                )
-            }
-            Text(
-                text = if (expanded) "Hide" else "Audit",
-                color = RfColors.TextSecondary,
-                fontSize = 11.sp
-            )
-        }
-
-        if (expanded) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Security Audit: [${state.securityAudit.requestedPermissions.joinToString()}] — ZERO INTERNET permission & ZERO GPS calls.\nInfrastructure-Only Policy: MVNOs & virtual PLMNs (FirstNet 313-100 -> AT&T, Google Fi 310-240 -> T-Mobile, Boost 313-340 -> AT&T, Xfinity/Visible -> Verizon) map strictly to the physical RAN owner.\nAndroid AOSP NTN Constellations: SpaceX Starlink (310-830/901-08, EMTC_NTN B25 & NR_NTN n70), Skylo (901-98, NB_IOT_NTN B255/B23), AST SpaceMobile (901-57 & AT&T/VZW B5 SCS), Elveo Mobile (314-590/901-10, n256 S-band), Globalstar (901-01, PROPRIETARY / B53).",
-                color = RfColors.TextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
-            if (state.cacheEntries.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "Cross-SIM & Session Learned Channels:",
-                        color = RfColors.TextPrimary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Text(
-                        text = "Clear Cache",
-                        color = RfColors.AccentRose,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { onClearCache() }
-                    )
-                }
-                Spacer(modifier = Modifier.height(4.dp))
-                for (entry in state.cacheEntries) {
-                    Text(
-                        text = "• ${entry.rat.label} ARFCN ${entry.arfcn} -> ${entry.carrierName} (${entry.plmn}) via SIM ${entry.sourceSlotIndex + 1} [${entry.sourceKind}]",
-                        color = RfColors.AccentCyan,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace
-                    )
-                }
             }
         }
     }

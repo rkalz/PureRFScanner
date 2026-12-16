@@ -200,6 +200,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
      */
     fun triggerManualScan() {
         if (_uiState.value.demoModeEnabled) {
+            _uiState.update { it.copy(allCells = emptyList()) }
             emitDemoSnapshot()
             return
         }
@@ -207,7 +208,12 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(hasPermissions = false) }
             return
         }
+        // Clear displayed antennae list on scan start while preserving liveEngine's learned channel cache.
+        _uiState.update { it.copy(allCells = emptyList()) }
         viewModelScope.launch(Dispatchers.IO) {
+            if (shizukuController.state.value.state == ShizukuConnectionState.READY) {
+                shizukuController.clearDiscoveredRilCells()
+            }
             executeLiveSnapshot(blockingModemWait = true)
             if (shizukuController.state.value.state == ShizukuConnectionState.READY) {
                 startShizukuRilSweepAndMonitor()
@@ -409,7 +415,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.1) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.2) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")
