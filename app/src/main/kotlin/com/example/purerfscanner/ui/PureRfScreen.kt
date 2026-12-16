@@ -90,6 +90,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
     val context = LocalContext.current
     var showAuditDetails by remember { mutableStateOf(false) }
     var showTechDiagnostics by remember { mutableStateOf(false) }
+    var expandedCellKeys by remember { mutableStateOf(setOf<String>()) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -228,8 +229,25 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                 }
             }
 
-            items(filteredCells, key = { it.idKey }) { cell ->
-                AntennaTelemetryCard(cell = cell)
+            val groupedMnoCells = groupAndSortAntennae(filteredCells, state.subscriptions)
+            for (group in groupedMnoCells) {
+                item(key = "mno-header:${group.carrierGroup.name}") {
+                    MnoGroupHeader(group = group)
+                }
+                items(group.cells, key = { it.idKey }) { cell ->
+                    val isExpanded = cell.idKey in expandedCellKeys
+                    AntennaTelemetryCard(
+                        cell = cell,
+                        expanded = isExpanded,
+                        onToggleExpand = {
+                            expandedCellKeys = if (isExpanded) {
+                                expandedCellKeys - cell.idKey
+                            } else {
+                                expandedCellKeys + cell.idKey
+                            }
+                        }
+                    )
+                }
             }
 
             item {
@@ -1438,111 +1456,214 @@ private fun SmallFilterChip(label: String, selected: Boolean, onClick: () -> Uni
     )
 }
 
+@Composable
+private fun MnoGroupHeader(group: MnoAntennaGroup) {
+    val carrierColor = RfColors.forCarrier(group.carrierGroup)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xFF0E1729))
+            .border(
+                width = if (group.isConnected) 1.2.dp else 1.dp,
+                color = if (group.isConnected) carrierColor.copy(alpha = 0.65f) else RfColors.BorderSubtle,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.weight(1f)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(carrierColor)
+            )
+            Text(
+                text = group.displayName,
+                color = carrierColor,
+                fontWeight = FontWeight.ExtraBold,
+                fontSize = 15.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (group.isConnected) {
+                BadgePill(text = "CONNECTED", color = RfColors.AccentEmerald)
+            }
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "${group.cells.size} ${if (group.cells.size == 1) "tower" else "towers"}",
+                color = RfColors.TextSecondary,
+                fontSize = 11.sp,
+                fontFamily = FontFamily.Monospace
+            )
+            group.strongestDbm?.let { dbm ->
+                Text(
+                    text = "$dbm dBm",
+                    color = RfColors.forDbm(dbm),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AntennaTelemetryCard(cell: ResolvedAntennaCell) {
+private fun AntennaTelemetryCard(
+    cell: ResolvedAntennaCell,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
+) {
     val raw = cell.raw
     val inf = cell.inference
     val carrierColor = RfColors.forCarrier(inf.primaryGroup)
     val tierColor = RfColors.forTier(inf.tier)
-    val isServing = raw.connectionRole != ConnectionRole.NEIGHBOR
+    val isServing = raw.connectionRole != ConnectionRole.NEIGHBOR || raw.isRegistered
+    val spec = inf.spectrum
+    val bandLabel = spec?.bandLabel
+        ?: if (raw.isFromShizukuRilScan) "PLMN" else "—"
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (isServing) RfColors.BgCardElevated else RfColors.BgCard)
             .border(
-                width = if (isServing) 1.4.dp else 1.dp,
+                width = if (isServing) 1.3.dp else 1.dp,
                 color = if (isServing) carrierColor.copy(alpha = 0.65f) else RfColors.BorderSubtle,
-                shape = RoundedCornerShape(14.dp)
+                shape = RoundedCornerShape(12.dp)
             )
-            .padding(13.dp)
+            .clickable { onToggleExpand() }
+            .padding(horizontal = 13.dp, vertical = 11.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                BadgePill(
-                    text = if (cell.alsoSeenOnSlots.size > 1) "SIM 1+2" else "SIM ${raw.simSlotIndex + 1}",
-                    color = if (raw.simSlotIndex == 0) RfColors.AccentCyan else RfColors.AccentEmerald
-                )
-                BadgePill(
-                    text = raw.connectionRole.label,
-                    color = if (isServing) RfColors.AccentEmerald else RfColors.TextSecondary
-                )
-                if (raw.isFromShizukuRilScan) {
-                    BadgePill(
-                        text = "SHIZUKU RIL",
-                        color = RfColors.AccentViolet
+                if (isServing) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(RfColors.AccentEmerald)
                     )
                 }
-                if (raw.isNtnSatellite) {
-                    BadgePill(
-                        text = raw.ntRadioTechnology?.constantName ?: "NT_RADIO_TECHNOLOGY_UNKNOWN",
-                        color = RfColors.AccentTeal
-                    )
-                }
+                Text(
+                    text = raw.rat.label,
+                    color = RfColors.TextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                BadgePill(
+                    text = bandLabel,
+                    color = carrierColor
+                )
             }
-            Spacer(modifier = Modifier.width(6.dp))
-            BadgePill(text = inf.tier.shortBadge, color = tierColor)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                SignalBarsIndicator(level = raw.signalLevel, color = RfColors.forDbm(raw.primaryDbm))
+                Text(
+                    text = raw.primaryDbm?.let { "$it dBm" } ?: "PLMN Hit",
+                    color = RfColors.forDbm(raw.primaryDbm),
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 14.sp
+                )
+                Text(
+                    text = if (expanded) "▴" else "▾",
+                    color = RfColors.TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        if (expanded) {
+            Spacer(modifier = Modifier.height(10.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = inf.headlineCarrier,
-                    color = carrierColor,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 17.sp
-                )
-                val spec = inf.spectrum
-                val bandHeadline = buildString {
-                    append(raw.rat.label)
-                    if (spec != null) {
-                        append(" • ")
-                        append(spec.bandLabel)
-                        append(" • ")
-                        append(spec.subBlockLabel)
-                    } else if (raw.arfcn == null && raw.isFromShizukuRilScan) {
-                        append(" • Unmasked via Hardware PLMN Sweep")
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    BadgePill(
+                        text = if (cell.alsoSeenOnSlots.size > 1) "SIM 1+2" else "SIM ${raw.simSlotIndex + 1}",
+                        color = if (raw.simSlotIndex == 0) RfColors.AccentCyan else RfColors.AccentEmerald
+                    )
+                    BadgePill(
+                        text = raw.connectionRole.label,
+                        color = if (isServing) RfColors.AccentEmerald else RfColors.TextSecondary
+                    )
+                    if (raw.isFromShizukuRilScan) {
+                        BadgePill(
+                            text = "SHIZUKU RIL",
+                            color = RfColors.AccentViolet
+                        )
+                    }
+                    if (raw.isNtnSatellite) {
+                        BadgePill(
+                            text = raw.ntRadioTechnology?.constantName ?: "NT_RADIO_TECHNOLOGY_UNKNOWN",
+                            color = RfColors.AccentTeal
+                        )
                     }
                 }
-                Text(
-                    text = bandHeadline,
-                    color = RfColors.TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium
-                )
+                Spacer(modifier = Modifier.width(6.dp))
+                BadgePill(text = inf.tier.shortBadge, color = tierColor)
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-            Column(horizontalAlignment = Alignment.End) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    SignalBarsIndicator(level = raw.signalLevel, color = RfColors.forDbm(raw.primaryDbm))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = raw.primaryDbm?.let { "$it dBm" } ?: "PLMN Hit",
-                        color = RfColors.forDbm(raw.primaryDbm),
-                        fontFamily = FontFamily.Monospace,
+                        text = inf.headlineCarrier,
+                        color = carrierColor,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 15.sp
+                        fontSize = 14.sp
                     )
+                    if (spec != null) {
+                        Text(
+                            text = spec.subBlockLabel,
+                            color = RfColors.TextPrimary,
+                            fontSize = 11.5.sp
+                        )
+                    } else if (raw.arfcn == null && raw.isFromShizukuRilScan) {
+                        Text(
+                            text = "Unmasked via Hardware PLMN Sweep",
+                            color = RfColors.TextPrimary,
+                            fontSize = 11.5.sp
+                        )
+                    }
                 }
                 val qualityLine = buildList {
                     raw.rsrqDb?.let { add("RSRQ $it dB") }
@@ -1557,86 +1678,86 @@ private fun AntennaTelemetryCard(cell: ResolvedAntennaCell) {
                     )
                 }
             }
-        }
 
-        Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            inf.spectrum?.downlinkMhz?.let { mhz ->
-                TelemetryKvChip("DL", "${SpectrumMath.formatMhz(mhz)} MHz")
-            }
-            raw.arfcn?.let { ch ->
-                val chName = when (raw.rat) {
-                    RatType.NR -> "NR-ARFCN"
-                    RatType.LTE -> "EARFCN"
-                    RatType.WCDMA -> "UARFCN"
-                    RatType.GSM -> "ARFCN"
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                inf.spectrum?.downlinkMhz?.let { mhz ->
+                    TelemetryKvChip("DL", "${SpectrumMath.formatMhz(mhz)} MHz")
                 }
-                TelemetryKvChip(chName, ch.toString())
-            }
-            raw.pciOrCode?.let { code ->
-                val label = when (raw.rat) {
-                    RatType.NR, RatType.LTE -> "PCI"
-                    RatType.WCDMA -> "PSC"
-                    RatType.GSM -> "BSIC"
+                raw.arfcn?.let { ch ->
+                    val chName = when (raw.rat) {
+                        RatType.NR -> "NR-ARFCN"
+                        RatType.LTE -> "EARFCN"
+                        RatType.WCDMA -> "UARFCN"
+                        RatType.GSM -> "ARFCN"
+                    }
+                    TelemetryKvChip(chName, ch.toString())
                 }
-                TelemetryKvChip(label, code.toString())
-            }
-            raw.bandwidthKhz?.let { khz ->
-                val bwMhz = SpectrumMath.formatMhz(khz / 1000.0)
-                TelemetryKvChip("BW", "$bwMhz MHz")
-            }
-            raw.tacOrLac?.let { tac ->
-                val label = if (raw.rat == RatType.NR || raw.rat == RatType.LTE) "TAC" else "LAC"
-                TelemetryKvChip(label, tac.toString())
-            }
-            raw.cellIdentityLong?.let { cid ->
-                if (raw.rat == RatType.LTE) {
-                    val enb = cid shr 8
-                    val sector = cid and 0xFF
-                    TelemetryKvChip("eNB:Sec", "$enb:$sector")
-                } else if (raw.rat == RatType.NR) {
-                    TelemetryKvChip("NCI", cid.toString())
-                } else {
-                    TelemetryKvChip("CID", cid.toString())
+                raw.pciOrCode?.let { code ->
+                    val label = when (raw.rat) {
+                        RatType.NR, RatType.LTE -> "PCI"
+                        RatType.WCDMA -> "PSC"
+                        RatType.GSM -> "BSIC"
+                    }
+                    TelemetryKvChip(label, code.toString())
                 }
+                raw.bandwidthKhz?.let { khz ->
+                    val bwMhz = SpectrumMath.formatMhz(khz / 1000.0)
+                    TelemetryKvChip("BW", "$bwMhz MHz")
+                }
+                raw.tacOrLac?.let { tac ->
+                    val label = if (raw.rat == RatType.NR || raw.rat == RatType.LTE) "TAC" else "LAC"
+                    TelemetryKvChip(label, tac.toString())
+                }
+                raw.cellIdentityLong?.let { cid ->
+                    if (raw.rat == RatType.LTE) {
+                        val enb = cid shr 8
+                        val sector = cid and 0xFF
+                        TelemetryKvChip("eNB:Sec", "$enb:$sector")
+                    } else if (raw.rat == RatType.NR) {
+                        TelemetryKvChip("NCI", cid.toString())
+                    } else {
+                        TelemetryKvChip("CID", cid.toString())
+                    }
+                }
+                raw.primaryPlmn?.let { plmn ->
+                    TelemetryKvChip("SIB1 PLMN", plmn)
+                }
+                if (inf.mocnPlmns.isNotEmpty()) {
+                    TelemetryKvChip("Extra PLMNs", inf.mocnPlmns.joinToString(","))
+                }
+                if (raw.isNtnSatellite) {
+                    TelemetryKvChip("isUsingNonTerrestrialNetwork", raw.serviceStateNtnActive.toString())
+                    TelemetryKvChip("NtnSignalStrength", raw.ntnSignalStrengthLevel.constantName)
+                }
+                raw.timingAdvance?.let { ta ->
+                    val estMeters = (ta * 78.12).toInt()
+                    TelemetryKvChip("TA", "$ta (~${estMeters}m RF)")
+                }
+                raw.cqi?.let { TelemetryKvChip("CQI", it.toString()) }
+                raw.csiSinrDb?.let { TelemetryKvChip("CSI-SINR", "$it dB") }
             }
-            raw.primaryPlmn?.let { plmn ->
-                TelemetryKvChip("SIB1 PLMN", plmn)
-            }
-            if (inf.mocnPlmns.isNotEmpty()) {
-                TelemetryKvChip("Extra PLMNs", inf.mocnPlmns.joinToString(","))
-            }
-            if (raw.isNtnSatellite) {
-                TelemetryKvChip("isUsingNonTerrestrialNetwork", raw.serviceStateNtnActive.toString())
-                TelemetryKvChip("NtnSignalStrength", raw.ntnSignalStrengthLevel.constantName)
-            }
-            raw.timingAdvance?.let { ta ->
-                val estMeters = (ta * 78.12).toInt()
-                TelemetryKvChip("TA", "$ta (~${estMeters}m RF)")
-            }
-            raw.cqi?.let { TelemetryKvChip("CQI", it.toString()) }
-            raw.csiSinrDb?.let { TelemetryKvChip("CSI-SINR", "$it dB") }
-        }
 
-        Spacer(modifier = Modifier.height(9.dp))
+            Spacer(modifier = Modifier.height(9.dp))
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(8.dp))
-                .background(Color(0xFF0A111D))
-                .padding(horizontal = 10.dp, vertical = 7.dp)
-        ) {
-            Text(
-                text = inf.reasoning,
-                color = RfColors.TextSecondary,
-                fontSize = 11.sp,
-                lineHeight = 15.sp
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0xFF0A111D))
+                    .padding(horizontal = 10.dp, vertical = 7.dp)
+            ) {
+                Text(
+                    text = inf.reasoning,
+                    color = RfColors.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
         }
     }
 }

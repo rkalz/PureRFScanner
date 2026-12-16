@@ -4,6 +4,8 @@ import android.app.Application
 import android.telephony.SubscriptionManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.purerfscanner.model.CarrierGroup
+import com.example.purerfscanner.model.ConnectionRole
 import com.example.purerfscanner.model.FrequencyCacheEntry
 import com.example.purerfscanner.model.InferenceTier
 import com.example.purerfscanner.model.RatType
@@ -13,6 +15,7 @@ import com.example.purerfscanner.model.ScanModeAssessment
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
 import com.example.purerfscanner.rf.DemoRfSnapshots
 import com.example.purerfscanner.rf.DualSimCellScanner
+import com.example.purerfscanner.rf.PlmnRegistry
 import com.example.purerfscanner.rf.PureRfInferenceEngine
 import com.example.purerfscanner.rf.ScanModeEvaluator
 import com.example.purerfscanner.rf.SpectrumMath
@@ -36,6 +39,65 @@ import java.util.Locale
 
 enum class SimFilter { ALL, SIM_1, SIM_2 }
 enum class RoleFilter { ALL, SERVING, NEIGHBORS }
+
+data class MnoAntennaGroup(
+    val carrierGroup: CarrierGroup,
+    val displayName: String,
+    val isConnected: Boolean,
+    val strongestDbm: Int?,
+    val cells: List<ResolvedAntennaCell>
+)
+
+fun groupAndSortAntennae(
+    cells: List<ResolvedAntennaCell>,
+    subscriptions: List<SimSubscriptionSnapshot> = emptyList()
+): List<MnoAntennaGroup> {
+    if (cells.isEmpty()) return emptyList()
+
+    val subscriptionConnectedGroups = subscriptions
+        .mapNotNull { it.networkPlmn }
+        .mapNotNull { PlmnRegistry.resolve(it)?.group }
+        .toSet()
+
+    return cells
+        .groupBy { it.inference.primaryGroup }
+        .map { (group, groupCells) ->
+            val sortedCells = groupCells.sortedWith(
+                compareBy<ResolvedAntennaCell>(
+                    { cell ->
+                        when (cell.raw.connectionRole) {
+                            ConnectionRole.PRIMARY_SERVING -> 0
+                            ConnectionRole.SECONDARY_SERVING -> 1
+                            ConnectionRole.NEIGHBOR -> if (cell.raw.isRegistered) 1 else 2
+                        }
+                    },
+                    { cell -> -(cell.raw.primaryDbm ?: Int.MIN_VALUE) },
+                    { cell -> cell.raw.rat.ordinal },
+                    { cell -> cell.inference.spectrum?.bandNumber ?: Int.MAX_VALUE },
+                    { cell -> cell.raw.pciOrCode ?: Int.MAX_VALUE }
+                )
+            )
+            val isConnected = sortedCells.any {
+                it.raw.connectionRole != ConnectionRole.NEIGHBOR || it.raw.isRegistered
+            } || (group in subscriptionConnectedGroups)
+            val strongestDbm = sortedCells.mapNotNull { it.raw.primaryDbm }.maxOrNull()
+
+            MnoAntennaGroup(
+                carrierGroup = group,
+                displayName = group.displayName,
+                isConnected = isConnected,
+                strongestDbm = strongestDbm,
+                cells = sortedCells
+            )
+        }
+        .sortedWith(
+            compareBy<MnoAntennaGroup>(
+                { !it.isConnected },
+                { -(it.strongestDbm ?: Int.MIN_VALUE) },
+                { it.displayName }
+            )
+        )
+}
 
 data class PureRfUiState(
     val hasPermissions: Boolean = false,
@@ -340,7 +402,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.6.1) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.0) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")

@@ -12,6 +12,7 @@ import com.example.purerfscanner.model.ScanModeReadiness
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
 import com.example.purerfscanner.rf.PureRfInferenceEngine
 import com.example.purerfscanner.rf.ScanModeEvaluator
+import com.example.purerfscanner.ui.groupAndSortAntennae
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -181,5 +182,32 @@ class PureRfPipelineTest {
         assertEquals("NT_RADIO_TECHNOLOGY_NB_IOT_NTN", batch.first { it.raw.mnc == "98" }.raw.ntRadioTechnology?.constantName)
         assertEquals(CarrierGroup.AST_SPACEMOBILE, batch.first { it.raw.mnc == "57" }.inference.primaryGroup)
         assertEquals(CarrierGroup.ELVEO, batch.first { it.raw.mnc == "590" }.inference.primaryGroup)
+    }
+
+    @Test
+    fun mnoGroupingAndSorting_putsConnectedMnoAndServingTowersFirstThenSortsBySignal() {
+        val engine = PureRfInferenceEngine()
+
+        val tmoNeighborStrong = sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR, mcc = "310", mnc = "260", arfcn = 500000, pci = 11, dbm = -79)
+        val tmoServingWeaker = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 66786, pci = 12, dbm = -94)
+        val tmoSecondary = sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.SECONDARY_SERVING, mcc = "310", mnc = "260", arfcn = 124500, pci = 13, dbm = -88)
+        val tmoNeighborWeak = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR, mcc = "310", mnc = "260", arfcn = 5110, pci = 14, dbm = -105)
+
+        val vzwNeighborVeryStrong = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR, mcc = "311", mnc = "480", arfcn = 2560, pci = 21, dbm = -70)
+        val attNeighborMedium = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR, mcc = "310", mnc = "410", arfcn = 5330, pci = 31, dbm = -85)
+
+        val batch = engine.processScanBatch(
+            listOf(tmoNeighborWeak, attNeighborMedium, tmoNeighborStrong, vzwNeighborVeryStrong, tmoServingWeaker, tmoSecondary)
+        )
+        val groups = groupAndSortAntennae(batch)
+
+        // Connected MNO (T-Mobile) first, then Verizon (-70 dBm), then AT&T (-85 dBm)
+        assertEquals(listOf(CarrierGroup.TMOBILE, CarrierGroup.VERIZON, CarrierGroup.ATT), groups.map { it.carrierGroup })
+        assertTrue(groups[0].isConnected)
+        assertFalse(groups[1].isConnected)
+
+        // Within T-Mobile: PRIMARY_SERVING (-94) -> SECONDARY_SERVING (-88) -> NEIGHBOR (-79) -> NEIGHBOR (-105)
+        val tmoOrder = groups[0].cells.map { it.raw.pciOrCode }
+        assertEquals(listOf(12, 13, 11, 14), tmoOrder)
     }
 }
