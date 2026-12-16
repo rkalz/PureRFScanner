@@ -295,20 +295,11 @@ internal fun ServingCellRoleIcon(
     Canvas(modifier = modifier.size(10.dp)) {
         val center = Offset(size.width * 0.5f, size.height * 0.5f)
         if (isPrimary) {
-            drawCircle(
-                color = RfColors.AccentMint,
-                radius = 3.8.dp.toPx(),
-                center = center
-            )
+            drawDiamond(center = center, radiusPx = 4.5.dp.toPx(), color = RfColors.AccentMint)
         } else {
             drawCircle(
                 color = RfColors.AccentMint,
-                radius = 4.0.dp.toPx(),
-                center = center
-            )
-            drawCircle(
-                color = RfColors.BgElevated,
-                radius = 2.0.dp.toPx(),
+                radius = 3.6.dp.toPx(),
                 center = center
             )
         }

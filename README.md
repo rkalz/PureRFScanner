@@ -2,7 +2,7 @@
 
 An on-device, zero-internet Android RF analyzer (`com.example.purerfscanner`) that maps physical cellular infrastructure (AT&T, Verizon, T-Mobile) and 3GPP Non-Terrestrial Network (NTN) satellite bands directly from baseband telemetry and optional Shizuku `UID 2000` RIL hardware sweeps.
 
-**Current Version:** `2.8.7` (`versionCode = 51`)  
+**Current Version:** `2.8.8` (`versionCode = 52`)  
 **Targets:** `minSdk = 30` (Android 11) · `compileSdk = 35` · `targetSdk = 35`
 
 ## Privacy & Security Architecture
@@ -17,7 +17,7 @@ An on-device, zero-internet Android RF analyzer (`com.example.purerfscanner`) th
 2. **Optional Shizuku Hardware RIL Sweep (`PrivilegedRfUserService`, `RilSweepRunner`, `RilSweepCatalog`):** Binds a `UID 2000` (`com.android.shell`) `UserService` driving `ITelephony.requestNetworkScan` across a declarative 5-phase band DAG (`1 · NTN` → `2 · 5G Sub3` → `3 · 5G C-Bnd` → `4 · LTE` → `5 · LAA/mmW`), automatically skipping stages disabled by the OS Preferred Network Type (e.g., skipping all `NGRAN` 5G stages when set to LTE) and reporting a live per-band countdown timer alongside `PhysicalChannelConfig` bandwidths and `SatelliteController` telemetry.
 3. **Live + RIL Fusion & Manual-Only Background Completion (`ObservationFusion`, `BackgroundScanPolicy`, `RfSweepForegroundService`):** Merges live serving cells with SIB1-decoded RIL discoveries on `Dispatchers.IO`, filtering out disabled RATs and stale non-RIL neighbor clutter. Single-shot manual scans continue in the background via a location-typed Foreground Service with a live status-bar progress card and post a local completion notification when finished, whereas **Continuous Mode** is strictly paused/stopped whenever the app leaves the foreground.
 4. **Table-Driven Spectrum Math & 5-Tier RAN Inference (`SpectrumMath`, `SpectrumCatalog`, `PlmnRegistry`, `PureRfInferenceEngine`, `RfHeuristics`):** Maps channels and PLMNs using declarative tables under `app/src/main/resources/rf/`, collapses MVNO/overlay broadcasts (FirstNet, Boost, Google Fi, Visible, ex-Sprint) onto physical RAN owners, and resolves unlabelled cells via SIB1, cross-SIM cache, exclusive spectrum rules, co-sector/SSS/sub-block RF heuristics, and primary-network secondary grouping.
-5. **Spectrum Instrument UI (`PureRfScreen` & sections):** Logarithmic `600 MHz – 39 GHz` spectrum timeline with band-locked multi-window sweep bars and distinct `PCell` (solid green circle `●`) vs. `SCell` (hollow green circle `○`) markers matching the band cards below, 5-phase progress bar with per-band countdown badge, Dual-SIM readiness cards (`LTE*` + expanded `5G ULI` telemetry), collapsible MNO hierarchy, and plain-text report export (`RfReportFormatter`).
+5. **Spectrum Instrument UI (`PureRfScreen` & sections):** Logarithmic `600 MHz – 39 GHz` spectrum timeline with band-locked multi-window sweep bars and distinct `PCell` (solid green diamond `◆`) vs. `SCell` (solid green circle `●`) markers matching the band cards below, 5-phase progress bar with per-band countdown badge, Dual-SIM readiness cards (`LTE*` + expanded `5G ULI` telemetry), collapsible MNO hierarchy, and plain-text report export (`RfReportFormatter`).
 
 ## Project Structure
 

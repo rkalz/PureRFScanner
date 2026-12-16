@@ -1,11 +1,11 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.7`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.8`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. Distinct `PCell` (`●`) vs. `SCell` (`○`) Green Circle Markers (`v2.8.6` – `v2.8.7`)
-- **Change:** Differentiated primary (`PCell`) and secondary (`SCell` — CA / EN-DC / NR-DC) serving icons on both `SpectrumBandTimeline` and `AntennaTelemetryRow` cards: **`PCell`** renders as a **solid green circle (`●`, `AccentMint`)**, while **`SCell`** renders as a **hollow green circle (`○`, `AccentMint` ring)** atop its carrier-colored stem and at the leading edge of secondary serving band cards. `PureRfInferenceEngine` also normalizes at most one `PRIMARY_SERVING` cell per SIM slot so modems that omit `CONNECTION_PRIMARY_SERVING` never render duplicate `PCell` markers.
+### 0. Distinct `PCell` (`◆`) vs. `SCell` (`●`) Solid Green Markers (`v2.8.6` – `v2.8.8`)
+- **Change:** Differentiated primary (`PCell`) and secondary (`SCell` — CA / EN-DC / NR-DC) serving icons on both `SpectrumBandTimeline` and `AntennaTelemetryRow` cards: **`PCell`** renders as a **solid green diamond (`◆`, `AccentMint`)** while **`SCell`** renders as a **solid green circle (`●`, `AccentMint`)** (matching neighbor cells' solid circle silhouette while using connected green) atop its carrier-colored stem and at the leading edge of secondary serving band cards. `PureRfInferenceEngine` also normalizes at most one `PRIMARY_SERVING` cell per SIM slot so modems that omit `CONNECTION_PRIMARY_SERVING` never render duplicate `PCell` markers.
 
 ---
 
