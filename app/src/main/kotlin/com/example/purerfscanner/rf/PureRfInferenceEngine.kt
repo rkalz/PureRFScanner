@@ -181,8 +181,9 @@ class PureRfInferenceEngine {
                 baseResult
             }
             val finalInference = if (
-                resolvedOrHeuristic.tier == InferenceTier.SHARED_CANDIDATES ||
-                resolvedOrHeuristic.tier == InferenceTier.UNRESOLVED_RF
+                !obs.isFromShizukuRilScan &&
+                (resolvedOrHeuristic.tier == InferenceTier.SHARED_CANDIDATES ||
+                    resolvedOrHeuristic.tier == InferenceTier.UNRESOLVED_RF)
             ) {
                 assumePrimaryNetworkForUncertain(obs, resolvedOrHeuristic, anchors)?.also {
                     if (finalObs.connectionRole == ConnectionRole.NEIGHBOR) {

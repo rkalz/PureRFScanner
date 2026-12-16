@@ -13,8 +13,8 @@ android {
         applicationId = "com.example.purerfscanner"
         minSdk = 30
         targetSdk = 35
-        versionCode = 42
-        versionName = "2.7.28"
+        versionCode = 43
+        versionName = "2.7.29"
     }
 
     signingConfigs {

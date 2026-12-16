@@ -474,11 +474,16 @@ class DualSimCellScanner(private val context: Context) {
         modemNtnFlag: Boolean = false,
         hasExplicitPrimaryOnSim: Boolean = false
     ): RawCellObservation? {
-        val role = when {
-            info.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING -> ConnectionRole.PRIMARY_SERVING
-            info.cellConnectionStatus == CellInfo.CONNECTION_SECONDARY_SERVING -> ConnectionRole.SECONDARY_SERVING
-            info.isRegistered -> if (hasExplicitPrimaryOnSim) ConnectionRole.SECONDARY_SERVING else ConnectionRole.PRIMARY_SERVING
-            else -> ConnectionRole.NEIGHBOR
+        val effectiveRegistered = if (fromShizukuRil) false else info.isRegistered
+        val role = if (fromShizukuRil) {
+            ConnectionRole.NEIGHBOR
+        } else {
+            when {
+                info.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING -> ConnectionRole.PRIMARY_SERVING
+                info.cellConnectionStatus == CellInfo.CONNECTION_SECONDARY_SERVING -> ConnectionRole.SECONDARY_SERVING
+                info.isRegistered -> if (hasExplicitPrimaryOnSim) ConnectionRole.SECONDARY_SERVING else ConnectionRole.PRIMARY_SERVING
+                else -> ConnectionRole.NEIGHBOR
+            }
         }
         // Only apply ServiceState.isUsingNonTerrestrialNetwork() to the actively registered serving cell
         val activeCellNtn = modemNtnFlag && role != ConnectionRole.NEIGHBOR
@@ -498,7 +503,7 @@ class DualSimCellScanner(private val context: Context) {
                     simCarrierName = simCarrier,
                     registeredNetworkPlmn = regNetPlmn,
                     rat = RatType.NR,
-                    isRegistered = info.isRegistered,
+                    isRegistered = effectiveRegistered,
                     connectionRole = role,
                     mcc = mcc,
                     mnc = mnc,
@@ -539,7 +544,7 @@ class DualSimCellScanner(private val context: Context) {
                     simCarrierName = simCarrier,
                     registeredNetworkPlmn = regNetPlmn,
                     rat = RatType.LTE,
-                    isRegistered = info.isRegistered,
+                    isRegistered = effectiveRegistered,
                     connectionRole = role,
                     mcc = mcc,
                     mnc = mnc,
@@ -575,7 +580,7 @@ class DualSimCellScanner(private val context: Context) {
                     simCarrierName = simCarrier,
                     registeredNetworkPlmn = regNetPlmn,
                     rat = RatType.WCDMA,
-                    isRegistered = info.isRegistered,
+                    isRegistered = effectiveRegistered,
                     connectionRole = role,
                     mcc = cleanPlmnPart(id.mccString),
                     mnc = cleanPlmnPart(id.mncString),
@@ -611,7 +616,7 @@ class DualSimCellScanner(private val context: Context) {
                     simCarrierName = simCarrier,
                     registeredNetworkPlmn = regNetPlmn,
                     rat = RatType.GSM,
-                    isRegistered = info.isRegistered,
+                    isRegistered = effectiveRegistered,
                     connectionRole = role,
                     mcc = cleanPlmnPart(id.mccString),
                     mnc = cleanPlmnPart(id.mncString),
