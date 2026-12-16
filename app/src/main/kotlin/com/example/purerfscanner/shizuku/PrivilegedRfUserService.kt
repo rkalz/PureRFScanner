@@ -901,7 +901,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
         )
 
         val stages = listOf(
-            // PHASE 1: EMTC_NTN / EUTRAN Satellite Direct-to-Cell (SpaceX Starlink PCS B25 G-Block — fast)
+            // PHASE 1: NTN Satellite Constellations + Core 5G NR (T-Mobile, AT&T, Verizon)
             RilStage(
                 id = "p2_starlink_b25_ch",
                 shortTag = "StarB25Ch",
@@ -926,12 +926,10 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 onCompleteId = "p3_starlink_n70",
                 onErrorId = "p3_starlink_n70"
             ),
-
-            // PHASE 2: NR_NTN & MSS Constellations (Starlink n70 -> Elveo/Skylo/Globalstar B23+B53 -> Skylo/Elveo n255+n256)
             RilStage(
                 id = "p3_starlink_n70",
                 shortTag = "StarN70",
-                phaseNum = 2,
+                phaseNum = 1,
                 shortLabel = "NR_NTN • SpaceX AWS-4 Band n70",
                 label = "NR_NTN: SpaceX Starlink Band n70 (1995–2020 MHz)",
                 specifiers = arrayOf(starlinkN70),
@@ -943,7 +941,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p3_sband_b23_b53",
                 shortTag = "SBand23_53",
-                phaseNum = 2,
+                phaseNum = 1,
                 shortLabel = "NTN S-Band • Elveo / Skylo B23 + Globalstar B53",
                 label = "NTN S-Band: B23 (2180–2200 MHz) + Globalstar B53 (2483.5 MHz)",
                 specifiers = arrayOf(sBandB23GlobalstarB53),
@@ -955,21 +953,58 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p3_ntn_n255_n256",
                 shortTag = "NR255_256",
-                phaseNum = 2,
+                phaseNum = 1,
                 shortLabel = "NR_NTN / NB_IOT_NTN • Band n255 + n256",
                 label = "3GPP NTN: Skylo L-Band n255 (1.5 GHz) + Elveo S-Band n256 (2 GHz)",
                 specifiers = arrayOf(ntnNr255And256),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 10,
+                onCompleteId = "p1_nr_tmobile_n41",
+                onErrorId = "p1_nr_tmobile_n41"
+            ),
+            RilStage(
+                id = "p1_nr_tmobile_n41",
+                shortTag = "NR_n41",
+                phaseNum = 1,
+                shortLabel = "T-Mobile 5G NR Ultra Capacity (n41)",
+                label = "T-Mobile 5G NR Ultra Capacity (n41: 2.5 GHz)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(AccessNetworkConstants.NgranBands.BAND_41),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 12,
+                onCompleteId = "p1_nr_tmobile_lp",
+                onErrorId = "p1_nr_tmobile_lp"
+            ),
+            RilStage(
+                id = "p1_nr_tmobile_lp",
+                shortTag = "NR_n71_25",
+                phaseNum = 1,
+                shortLabel = "T-Mobile 5G NR Low/PCS (n71/n25)",
+                label = "T-Mobile 5G NR Low & PCS Bands (n71 / n25)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.NgranBands.BAND_71,
+                            AccessNetworkConstants.NgranBands.BAND_25
+                        ),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 14,
                 onCompleteId = "p1_nr_foreign_excl",
                 onErrorId = "p1_nr_foreign_excl"
             ),
-
-            // PHASE 3: Deep Terrestrial US-Band Sweeps (Weighted by spectrum span; zero duplicate band sweeps)
             RilStage(
                 id = "p1_nr_foreign_excl",
                 shortTag = "NR_CBND",
-                phaseNum = 3,
+                phaseNum = 1,
                 shortLabel = "5G NR C-Band / DoD (n77 — 900 MHz span)",
                 label = "5G NR C-Band / DoD Sweep (n77: 3.3–4.2 GHz)",
                 specifiers = arrayOf(
@@ -987,7 +1022,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p1_nr_low_mid",
                 shortTag = "NR_AVLM",
-                phaseNum = 3,
+                phaseNum = 1,
                 shortLabel = "AT&T / Verizon 5G NR Low & Mid (n5/n2/n66)",
                 label = "AT&T / Verizon 5G NR Low & Mid Bands (n5 / n2 / n66)",
                 specifiers = arrayOf(
@@ -1009,7 +1044,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             RilStage(
                 id = "p1_nr_foreign_safe",
                 shortTag = "NR_AVS",
-                phaseNum = 3,
+                phaseNum = 1,
                 shortLabel = "Core AT&T / Verizon 5G NR (n5/n66)",
                 label = "Core AT&T / Verizon 5G NR Fallback Bands",
                 specifiers = arrayOf(
@@ -1027,91 +1062,86 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_lte_foreign_excl"
             ),
+
+            // PHASE 2: Core US LTE (AT&T / Verizon / T-Mobile / Shared — split to prevent band starvation)
             RilStage(
                 id = "p1_lte_foreign_excl",
                 shortTag = "LTE_AV",
-                phaseNum = 3,
+                phaseNum = 2,
                 shortLabel = "Targeted AT&T / Verizon LTE (B13/14/17/30/5/48)",
                 label = "Targeted AT&T / Verizon Exclusive LTE Bands",
                 specifiers = arrayOf(lteForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 20,
-                onCompleteId = "p1_lte_shared_us",
+                earlyAdvanceAfterSec = 18,
+                onCompleteId = "p1_lte_b2",
                 onErrorId = "p1_lte_foreign_safe"
             ),
             RilStage(
                 id = "p1_lte_foreign_safe",
                 shortTag = "LTE_AVS",
-                phaseNum = 3,
+                phaseNum = 2,
                 shortLabel = "Core AT&T / Verizon LTE (B13/14/5/66/2)",
                 label = "Core AT&T / Verizon LTE Fallback Bands",
                 specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 16,
-                onCompleteId = "p1_nr_tmobile",
-                onErrorId = "p1_nr_tmobile"
-            ),
-            RilStage(
-                id = "p1_lte_shared_us",
-                shortTag = "LTE_Shr",
-                phaseNum = 3,
-                shortLabel = "Shared US LTE Bands (B2/B66/B4/B12)",
-                label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
-                specifiers = arrayOf(lteSharedUs),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
-                onCompleteId = "p1_nr_tmobile",
-                onErrorId = "p1_nr_tmobile"
-            ),
-            RilStage(
-                id = "p1_nr_tmobile",
-                shortTag = "NR_TMO",
-                phaseNum = 3,
-                shortLabel = "T-Mobile 5G NR (n41/n71/n25)",
-                label = "T-Mobile 5G NR Bands (n41 / n71 / n25)",
-                specifiers = arrayOf(nrHomeUs),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 22,
                 onCompleteId = "p1_lte_tmobile",
                 onErrorId = "p1_lte_tmobile"
             ),
             RilStage(
-                id = "p1_lte_tmobile",
-                shortTag = "LTE_TMO",
-                phaseNum = 3,
-                shortLabel = "Targeted T-Mobile & Shared LTE (B41/71/25/2/66/12)",
-                label = "Targeted T-Mobile & Shared LTE Bands",
+                id = "p1_lte_b2",
+                shortTag = "LTE_B2",
+                phaseNum = 2,
+                shortLabel = "Shared PCS LTE (B2)",
+                label = "Shared US PCS LTE Sweep (B2: 1930–1990 MHz)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                        intArrayOf(AccessNetworkConstants.EutranBand.BAND_2),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 12,
+                onCompleteId = "p1_lte_aws12",
+                onErrorId = "p1_lte_aws12"
+            ),
+            RilStage(
+                id = "p1_lte_aws12",
+                shortTag = "LTE_AWS12",
+                phaseNum = 2,
+                shortLabel = "Shared AWS / 700 MHz LTE (B66/B4/B12)",
+                label = "Shared US AWS & Lower 700 LTE Bands (B66 / B4 / B12)",
                 specifiers = arrayOf(
                     RadioAccessSpecifier(
                         AccessNetworkConstants.AccessNetworkType.EUTRAN,
                         intArrayOf(
-                            AccessNetworkConstants.EutranBand.BAND_41,
-                            AccessNetworkConstants.EutranBand.BAND_71,
-                            AccessNetworkConstants.EutranBand.BAND_25,
-                            AccessNetworkConstants.EutranBand.BAND_2,
                             AccessNetworkConstants.EutranBand.BAND_66,
+                            AccessNetworkConstants.EutranBand.BAND_4,
                             AccessNetworkConstants.EutranBand.BAND_12
                         ),
                         emptyChannels
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 20,
-                onCompleteId = "p1_nr_us_extra",
-                onErrorId = "p1_lte_tmobile_safe"
+                earlyAdvanceAfterSec = 14,
+                onCompleteId = "p1_lte_tmobile",
+                onErrorId = "p1_lte_tmobile"
             ),
             RilStage(
-                id = "p1_lte_tmobile_safe",
-                shortTag = "LTE_TMOS",
-                phaseNum = 3,
-                shortLabel = "Core T-Mobile LTE (B41/B71/B25)",
-                label = "Core T-Mobile LTE Fallback Bands",
+                id = "p1_lte_tmobile",
+                shortTag = "LTE_TMO",
+                phaseNum = 2,
+                shortLabel = "T-Mobile LTE (B41/B71/B25)",
+                label = "T-Mobile LTE Bands (B41 / B71 / B25)",
                 specifiers = arrayOf(lteHomeUs),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_nr_us_extra",
                 onErrorId = "p1_nr_us_extra"
             ),
+
+            // PHASE 3: Extended US NR, CBRS, LTE-LAA & FR2 mmWave
             RilStage(
                 id = "p1_nr_us_extra",
                 shortTag = "NR_USX",

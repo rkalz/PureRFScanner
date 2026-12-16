@@ -279,18 +279,9 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            // For networks we are connected to, drop cached modem neighbor entries (keep serving/registered
-            // cells plus anything Shizuku RIL picks up).
-            val filteredModemObs = result.observations.filter { obs ->
-                if (obs.connectionRole != ConnectionRole.NEIGHBOR || obs.isRegistered) {
-                    true
-                } else {
-                    val obsGroup = PlmnRegistry.resolve(obs.primaryPlmn)?.group
-                        ?: obs.additionalPlmns.firstNotNullOfOrNull { PlmnRegistry.resolve(it)?.group }
-                        ?: SpectrumMath.resolve(obs.rat, obs.arfcn, obs.reportedBands)?.exclusiveCarrier
-                    obsGroup == null || obsGroup !in connectedGroups
-                }
-            }
+            // Keep all live modem observations (including connected-carrier neighbors from getAllCellInfo(),
+            // which RIL NetworkScan often skips or deprioritizes on the registered PLMN).
+            val filteredModemObs = result.observations
 
             val liveExactPlmnKeys = HashSet<String>()
             val livePhysicalKeysWithPlmn = HashSet<String>()
@@ -334,12 +325,6 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 bundle.physicalChannels
             )
             val resolved = liveEngine.processScanBatch(combinedObs, result.scannedAtEpochMs)
-                .filter { cell ->
-                    cell.raw.isFromShizukuRilScan ||
-                        cell.raw.connectionRole != ConnectionRole.NEIGHBOR ||
-                        cell.raw.isRegistered ||
-                        cell.inference.primaryGroup !in connectedGroups
-                }
             val fmt = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(result.scannedAtEpochMs))
             val eval = ScanModeEvaluator.evaluate(result.subscriptions)
             val cacheSnap = liveEngine.snapshotCacheEntries()
