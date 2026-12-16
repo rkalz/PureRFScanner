@@ -1,23 +1,28 @@
 package com.example.purerfscanner.rf
 
 import com.example.purerfscanner.model.CarrierGroup
+import com.example.purerfscanner.rf.RfResourceTables.nullIfDash
 
 data class PlmnInfo(
     val plmn: String,
     val operatorName: String,
     val group: CarrierGroup,
-    val isSatellite: Boolean = group.isSatelliteNtnOperator
+    val isSatellite: Boolean = group.isSatelliteNtnOperator,
+    val plmnOwner: String = operatorName
 )
 
 /**
  * Physical Infrastructure-Only PLMN Registry backed by `rf/plmns.tsv` and `rf/alpha_aliases.tsv`.
+ * Maps each PLMN both to the physical RAN operator radiating the signal ([PlmnInfo.operatorName])
+ * and to the HNI/PLMN registrant ([PlmnInfo.plmnOwner], e.g. `312-190 (T-Mobile)` on Starlink D2C).
  */
 object PlmnRegistry {
 
     private data class CatalogEntry(
         val operatorName: String,
         val group: CarrierGroup,
-        val isSatellite: Boolean
+        val isSatellite: Boolean,
+        val plmnOwner: String
     )
 
     private val exactMap: Map<String, CatalogEntry> by lazy {
@@ -26,7 +31,8 @@ object PlmnRegistry {
                 val name = cols[0]
                 val group = CarrierGroup.valueOf(cols[1])
                 val isSat = cols[2].toBooleanStrictOrNull() ?: group.isSatelliteNtnOperator
-                val entry = CatalogEntry(name, group, isSat)
+                val owner = cols.getOrNull(4)?.nullIfDash() ?: name
+                val entry = CatalogEntry(name, group, isSat, owner)
                 for (rawCode in cols[3].split(',')) {
                     val norm = normalize(rawCode) ?: continue
                     put(norm, entry)
@@ -87,7 +93,13 @@ object PlmnRegistry {
     fun resolve(rawPlmn: String?, fallbackAlpha: String? = null): PlmnInfo? {
         val norm = normalize(rawPlmn) ?: return null
         lookupExactOrZeroPadded(norm)?.let { entry ->
-            return PlmnInfo(norm, entry.operatorName, entry.group, entry.isSatellite)
+            return PlmnInfo(
+                plmn = norm,
+                operatorName = entry.operatorName,
+                group = entry.group,
+                isSatellite = entry.isSatellite,
+                plmnOwner = entry.plmnOwner
+            )
         }
 
         val cleanAlpha = sanitizeAlpha(fallbackAlpha, norm)
@@ -104,7 +116,21 @@ object PlmnRegistry {
         } else {
             cleanAlpha ?: CarrierGroup.UNKNOWN.displayName
         }
-        return PlmnInfo(norm, displayName, inferredGroup)
+        return PlmnInfo(
+            plmn = norm,
+            operatorName = displayName,
+            group = inferredGroup,
+            plmnOwner = displayName
+        )
+    }
+
+    /**
+     * Formats a PLMN code alongside its registered owner, e.g. `"312-190 (T-Mobile)"`.
+     */
+    fun formatWithOwner(rawPlmn: String?, fallbackAlpha: String? = null): String {
+        val norm = normalize(rawPlmn) ?: return rawPlmn?.trim().orEmpty()
+        val info = resolve(norm, fallbackAlpha) ?: return norm
+        return "$norm (${info.plmnOwner})"
     }
 
     private fun lookupExactOrZeroPadded(norm: String): CatalogEntry? {

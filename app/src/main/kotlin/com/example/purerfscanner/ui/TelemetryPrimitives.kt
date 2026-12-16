@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
+import com.example.purerfscanner.rf.PlmnRegistry
 import com.example.purerfscanner.rf.SpectrumMath
 
 internal fun buildTelemetryRows(cell: ResolvedAntennaCell): List<Pair<String, String>> = buildList {
@@ -40,9 +41,9 @@ internal fun buildTelemetryRows(cell: ResolvedAntennaCell): List<Pair<String, St
             else -> add("Cell ID" to cid.toString())
         }
     }
-    raw.primaryPlmn?.let { add("SIB1 PLMN" to it) }
+    raw.primaryPlmn?.let { add("SIB1 PLMN" to PlmnRegistry.formatWithOwner(it, raw.operatorAlpha)) }
     if (inf.mocnPlmns.isNotEmpty()) {
-        add("Extra PLMNs" to inf.mocnPlmns.joinToString(", "))
+        add("Extra PLMNs" to inf.mocnPlmns.joinToString(", ") { PlmnRegistry.formatWithOwner(it) })
     }
     if (raw.rsrqDb != null || raw.sinrDb != null) {
         val quality = when {
@@ -82,9 +83,10 @@ internal fun TelemetryGridCell(
             text = value,
             color = RfColors.TextPrimary,
             fontSize = 11.5.sp,
+            lineHeight = 14.5.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis
         )
     }

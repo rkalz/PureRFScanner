@@ -1,10 +1,15 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.8`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.9`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. Distinct `PCell` (`◆`) vs. `SCell` (`●`) Solid Green Markers (`v2.8.6` – `v2.8.8`)
+### 0. PLMN Owner Attribution Next to Broadcast Codes (`v2.8.9`)
+- **Change:** Added an explicit `plmnOwner` column to `plmns.tsv` and `PlmnRegistry.formatWithOwner()` so every displayed PLMN code renders its registered HNI owner alongside the numeric code—e.g., **`312-190 (T-Mobile)`** and **`310-830 (T-Mobile)`** on **Starlink** Direct-to-Cell beams, **`316-100 (Starlink)`** on Starlink's own HNI, **`313-100 (FirstNet)`** and **`313-340 (Dish)`** on AT&T RAN—across `SIB1 PLMN`, `Extra PLMNs`, SIM cards, RIL diagnostics, and exported reports while keeping physical RAN grouping unchanged.
+
+---
+
+### 0a. Distinct `PCell` (`◆`) vs. `SCell` (`●`) Solid Green Markers (`v2.8.6` – `v2.8.8`)
 - **Change:** Differentiated primary (`PCell`) and secondary (`SCell` — CA / EN-DC / NR-DC) serving icons on both `SpectrumBandTimeline` and `AntennaTelemetryRow` cards: **`PCell`** renders as a **solid green diamond (`◆`, `AccentMint`)** while **`SCell`** renders as a **solid green circle (`●`, `AccentMint`)** (matching neighbor cells' solid circle silhouette while using connected green) atop its carrier-colored stem and at the leading edge of secondary serving band cards. `PureRfInferenceEngine` also normalizes at most one `PRIMARY_SERVING` cell per SIM slot so modems that omit `CONNECTION_PRIMARY_SERVING` never render duplicate `PCell` markers.
 
 ---

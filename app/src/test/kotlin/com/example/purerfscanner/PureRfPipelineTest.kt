@@ -646,5 +646,19 @@ class PureRfPipelineTest {
         assertEquals(com.example.purerfscanner.ui.PinRole.PRIMARY_SERVING, pins[3].role)
         assertTrue(pins[3].isConnected)
         assertEquals(com.example.purerfscanner.ui.RfColors.forCarrier(CarrierGroup.TMOBILE), pins[3].lineColor)
+
+        // PLMN owner formatting preserves physical RAN grouping while showing HNI registrant
+        assertEquals("312-190 (T-Mobile)", PlmnRegistry.formatWithOwner("312-190"))
+        assertEquals("310-830 (T-Mobile)", PlmnRegistry.formatWithOwner("310-830"))
+        assertEquals("316-100 (Starlink)", PlmnRegistry.formatWithOwner("316-100"))
+        assertEquals("313-100 (FirstNet)", PlmnRegistry.formatWithOwner("313-100"))
+        assertEquals("311-480 (Verizon)", PlmnRegistry.formatWithOwner("311-480"))
+
+        val starlink312 = engine.processScanBatch(
+            listOf(sampleObs(mcc = "312", mnc = "190", arfcn = 8665, pci = 121, isNtn = true))
+        ).single()
+        assertEquals("Starlink", starlink312.inference.headlineCarrier)
+        val rows312 = com.example.purerfscanner.ui.buildTelemetryRows(starlink312)
+        assertTrue(rows312.contains("SIB1 PLMN" to "312-190 (T-Mobile)"))
     }
 }

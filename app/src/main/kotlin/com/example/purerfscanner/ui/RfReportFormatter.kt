@@ -1,5 +1,6 @@
 package com.example.purerfscanner.ui
 
+import com.example.purerfscanner.rf.PlmnRegistry
 import com.example.purerfscanner.rf.SpectrumMath
 
 /**
@@ -27,9 +28,11 @@ internal object RfReportFormatter {
             appendLine()
             for (sub in state.subscriptions) {
                 val ntnTag = if (sub.isUsingNonTerrestrialNetwork) " [NTN]" else ""
+                val netLabel = sub.networkPlmn?.let(PlmnRegistry::formatWithOwner) ?: "—"
+                val simLabel = sub.simPlmn?.let(PlmnRegistry::formatWithOwner) ?: "—"
                 appendLine(
                     "SIM ${sub.simSlotIndex + 1} (sub=${sub.subscriptionId}): ${sub.networkOperatorName} " +
-                        "[net=${sub.networkPlmn ?: "—"} / sim=${sub.simPlmn ?: "—"}] ${sub.dataRatLabel}$ntnTag " +
+                        "[net=$netLabel / sim=$simLabel] ${sub.dataRatLabel}$ntnTag " +
                         "[${sub.selectionState.shortLabel}] ${sub.servingCount}S/${sub.neighborCount}N"
                 )
             }

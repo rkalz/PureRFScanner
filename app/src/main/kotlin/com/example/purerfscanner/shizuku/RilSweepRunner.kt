@@ -465,11 +465,15 @@ internal class RilSweepRunner {
     private fun plmnBreakdownText(): String {
         val counts = linkedMapOf<String, Int>()
         for (c in discoveredCells.values) {
-            val plmn = TelephonyBinderBridge.extractCellPlmn(c) ?: "unlabelled"
+            val plmn = TelephonyBinderBridge.extractCellPlmn(c)
+                ?.let(com.example.purerfscanner.rf.PlmnRegistry::formatWithOwner)
+                ?: "unlabelled"
             counts[plmn] = (counts[plmn] ?: 0) + 1
         }
-        for (opPlmn in discoveredOperators.keys) counts.putIfAbsent(opPlmn, 1)
-        return if (counts.isEmpty()) "none" else counts.entries.joinToString(", ") { "${it.key} (${it.value})" }
+        for (opPlmn in discoveredOperators.keys) {
+            counts.putIfAbsent(com.example.purerfscanner.rf.PlmnRegistry.formatWithOwner(opPlmn), 1)
+        }
+        return if (counts.isEmpty()) "none" else counts.entries.joinToString(", ") { "${it.key} ×${it.value}" }
     }
 
     private fun appendTrace(msg: String) {

@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.sp
 import com.example.purerfscanner.model.NetworkSelectionState
 import com.example.purerfscanner.model.ScanModeAssessment
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
+import com.example.purerfscanner.rf.PlmnRegistry
 
 @Composable
 internal fun PermissionPromptCard(onGrant: () -> Unit) {
@@ -204,7 +205,7 @@ internal fun DualSimSplitRow(
                 )
 
                 Text(
-                    text = "${sub.networkPlmn ?: "—"} · ${sub.servingCount}S / ${sub.neighborCount}N",
+                    text = "${sub.networkPlmn?.let(PlmnRegistry::formatWithOwner) ?: "—"} · ${sub.servingCount}S/${sub.neighborCount}N",
                     color = RfColors.TextSecondary,
                     fontSize = 10.5.sp,
                     fontFamily = FontFamily.Monospace

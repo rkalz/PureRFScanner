@@ -109,7 +109,9 @@ class PureRfInferenceEngine {
             }
 
             val allPlmns = (listOfNotNull(primaryPlmn) + mocnPlmns).distinct()
-            val overlays = if (allPlmns.size > 1) " (PLMNs: ${allPlmns.joinToString(", ")})" else ""
+            val primaryFormatted = PlmnRegistry.formatWithOwner(primaryInfo.plmn, obs.operatorAlpha)
+            val extraFormatted = allPlmns.drop(1).map { PlmnRegistry.formatWithOwner(it) }
+            val overlays = if (extraFormatted.isNotEmpty()) " (Extra: ${extraFormatted.joinToString(", ")})" else ""
             val ntnTag = obs.ntRadioTechnology?.let { " · ${it.constantName}" }.orEmpty()
 
             return CarrierInferenceResult(
@@ -120,7 +122,7 @@ class PureRfInferenceEngine {
                 resolvedPlmns = allPlmns,
                 mocnPlmns = mocnPlmns,
                 spectrum = spectrum,
-                reasoning = "SIB1 PLMN ${primaryInfo.plmn} -> ${primaryInfo.operatorName}$overlays$ntnTag."
+                reasoning = "SIB1 PLMN $primaryFormatted -> ${primaryInfo.operatorName}$overlays$ntnTag."
             )
         }
 
