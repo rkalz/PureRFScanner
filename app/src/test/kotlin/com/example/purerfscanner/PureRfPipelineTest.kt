@@ -205,6 +205,9 @@ class PureRfPipelineTest {
         assertEquals(listOf(CarrierGroup.TMOBILE, CarrierGroup.VERIZON, CarrierGroup.ATT), groups.map { it.carrierGroup })
         assertTrue(groups[0].isConnected)
         assertFalse(groups[1].isConnected)
+        // Connected MNO header shows connected tower's signal (-94), not stronger neighbor (-79)
+        assertEquals(-94, groups[0].headerDbm)
+        assertEquals(-70, groups[1].headerDbm)
 
         // Within T-Mobile: PRIMARY_SERVING (-94) -> SECONDARY_SERVING (-88) -> NEIGHBOR (-79) -> NEIGHBOR (-105)
         val tmoOrder = groups[0].cells.map { it.raw.pciOrCode }

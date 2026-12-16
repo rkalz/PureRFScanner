@@ -91,6 +91,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
     var showAuditDetails by remember { mutableStateOf(false) }
     var showTechDiagnostics by remember { mutableStateOf(false) }
     var expandedCellKeys by remember { mutableStateOf(setOf<String>()) }
+    var collapsedMnoGroups by remember { mutableStateOf(setOf<CarrierGroup>()) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
@@ -231,22 +232,35 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
 
             val groupedMnoCells = groupAndSortAntennae(filteredCells, state.subscriptions)
             for (group in groupedMnoCells) {
+                val isGroupExpanded = group.carrierGroup !in collapsedMnoGroups
                 item(key = "mno-header:${group.carrierGroup.name}") {
-                    MnoGroupHeader(group = group)
-                }
-                items(group.cells, key = { it.idKey }) { cell ->
-                    val isExpanded = cell.idKey in expandedCellKeys
-                    AntennaTelemetryCard(
-                        cell = cell,
-                        expanded = isExpanded,
+                    MnoGroupHeader(
+                        group = group,
+                        expanded = isGroupExpanded,
                         onToggleExpand = {
-                            expandedCellKeys = if (isExpanded) {
-                                expandedCellKeys - cell.idKey
+                            collapsedMnoGroups = if (isGroupExpanded) {
+                                collapsedMnoGroups + group.carrierGroup
                             } else {
-                                expandedCellKeys + cell.idKey
+                                collapsedMnoGroups - group.carrierGroup
                             }
                         }
                     )
+                }
+                if (isGroupExpanded) {
+                    items(group.cells, key = { it.idKey }) { cell ->
+                        val isExpanded = cell.idKey in expandedCellKeys
+                        AntennaTelemetryCard(
+                            cell = cell,
+                            expanded = isExpanded,
+                            onToggleExpand = {
+                                expandedCellKeys = if (isExpanded) {
+                                    expandedCellKeys - cell.idKey
+                                } else {
+                                    expandedCellKeys + cell.idKey
+                                }
+                            }
+                        )
+                    }
                 }
             }
 
@@ -1457,20 +1471,25 @@ private fun SmallFilterChip(label: String, selected: Boolean, onClick: () -> Uni
 }
 
 @Composable
-private fun MnoGroupHeader(group: MnoAntennaGroup) {
+private fun MnoGroupHeader(
+    group: MnoAntennaGroup,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit
+) {
     val carrierColor = RfColors.forCarrier(group.carrierGroup)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp, bottom = 2.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(Color(0xFF0E1729))
             .border(
-                width = if (group.isConnected) 1.2.dp else 1.dp,
-                color = if (group.isConnected) carrierColor.copy(alpha = 0.65f) else RfColors.BorderSubtle,
-                shape = RoundedCornerShape(10.dp)
+                width = if (group.isConnected) 1.4.dp else 1.1.dp,
+                color = if (group.isConnected) carrierColor.copy(alpha = 0.70f) else RfColors.BorderSubtle,
+                shape = RoundedCornerShape(12.dp)
             )
-            .padding(horizontal = 12.dp, vertical = 9.dp),
+            .clickable { onToggleExpand() }
+            .padding(horizontal = 13.dp, vertical = 11.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1489,7 +1508,7 @@ private fun MnoGroupHeader(group: MnoAntennaGroup) {
                 text = group.displayName,
                 color = carrierColor,
                 fontWeight = FontWeight.ExtraBold,
-                fontSize = 15.sp,
+                fontSize = 15.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1507,15 +1526,20 @@ private fun MnoGroupHeader(group: MnoAntennaGroup) {
                 fontSize = 11.sp,
                 fontFamily = FontFamily.Monospace
             )
-            group.strongestDbm?.let { dbm ->
+            group.headerDbm?.let { dbm ->
                 Text(
                     text = "$dbm dBm",
                     color = RfColors.forDbm(dbm),
-                    fontSize = 11.5.sp,
+                    fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace
                 )
             }
+            Text(
+                text = if (expanded) "▴" else "▾",
+                color = RfColors.TextSecondary,
+                fontSize = 13.sp
+            )
         }
     }
 }
@@ -1539,15 +1563,16 @@ private fun AntennaTelemetryCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .padding(start = 10.dp)
+            .clip(RoundedCornerShape(10.dp))
             .background(if (isServing) RfColors.BgCardElevated else RfColors.BgCard)
             .border(
-                width = if (isServing) 1.3.dp else 1.dp,
-                color = if (isServing) carrierColor.copy(alpha = 0.65f) else RfColors.BorderSubtle,
-                shape = RoundedCornerShape(12.dp)
+                width = if (isServing) 1.2.dp else 1.dp,
+                color = if (isServing) carrierColor.copy(alpha = 0.60f) else RfColors.BorderSubtle,
+                shape = RoundedCornerShape(10.dp)
             )
             .clickable { onToggleExpand() }
-            .padding(horizontal = 13.dp, vertical = 11.dp)
+            .padding(horizontal = 11.dp, vertical = 9.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
