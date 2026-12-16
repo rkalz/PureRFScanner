@@ -244,10 +244,14 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                     )
                 }
                 if (isGroupExpanded) {
+                    val primaryCellKey = group.cells.firstOrNull {
+                        it.raw.connectionRole == ConnectionRole.PRIMARY_SERVING
+                    }?.idKey
                     items(group.cells, key = { it.idKey }) { cell ->
                         val isExpanded = cell.idKey in expandedCellKeys
                         AntennaTelemetryRow(
                             cell = cell,
+                            isPrimary = (cell.idKey == primaryCellKey),
                             expanded = isExpanded,
                             onToggleExpand = {
                                 expandedCellKeys = if (isExpanded) {
@@ -1218,6 +1222,7 @@ private fun MnoHeaderRow(
 @Composable
 private fun AntennaTelemetryRow(
     cell: ResolvedAntennaCell,
+    isPrimary: Boolean,
     expanded: Boolean,
     onToggleExpand: () -> Unit
 ) {
@@ -1292,7 +1297,7 @@ private fun AntennaTelemetryRow(
                 if (bandTier != null) {
                     TagChip(text = bandTier, color = bandTierColor)
                 }
-                if (raw.connectionRole == ConnectionRole.PRIMARY_SERVING) {
+                if (isPrimary) {
                     TagChip(text = "PRIMARY", color = RfColors.AccentMint)
                 }
                 if (isRestricted) {

@@ -206,6 +206,9 @@ class DualSimCellScanner(private val context: Context) {
 
                         val ratName = networkTypeLabel(runCatching { tm.dataNetworkType }.getOrDefault(0))
                         val cellInfos = fetchCellsFastOrBlocking(subId, tm, blockingModemWait)
+                        val hasExplicitPrimary = cellInfos.any {
+                            it.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING
+                        }
                         val mapped = cellInfos.mapNotNull { info ->
                             mapCellInfo(
                                 info = info,
@@ -213,7 +216,8 @@ class DualSimCellScanner(private val context: Context) {
                                 slotIndex = slotIdx,
                                 simCarrier = infraNetName,
                                 regNetPlmn = netPlmn,
-                                modemNtnFlag = modemNtn
+                                modemNtnFlag = modemNtn,
+                                hasExplicitPrimaryOnSim = hasExplicitPrimary
                             )
                         }
 
@@ -467,12 +471,13 @@ class DualSimCellScanner(private val context: Context) {
         simCarrier: String,
         regNetPlmn: String?,
         fromShizukuRil: Boolean = false,
-        modemNtnFlag: Boolean = false
+        modemNtnFlag: Boolean = false,
+        hasExplicitPrimaryOnSim: Boolean = false
     ): RawCellObservation? {
         val role = when {
             info.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING -> ConnectionRole.PRIMARY_SERVING
             info.cellConnectionStatus == CellInfo.CONNECTION_SECONDARY_SERVING -> ConnectionRole.SECONDARY_SERVING
-            info.isRegistered -> ConnectionRole.PRIMARY_SERVING
+            info.isRegistered -> if (hasExplicitPrimaryOnSim) ConnectionRole.SECONDARY_SERVING else ConnectionRole.PRIMARY_SERVING
             else -> ConnectionRole.NEIGHBOR
         }
         // Only apply ServiceState.isUsingNonTerrestrialNetwork() to the actively registered serving cell

@@ -661,10 +661,9 @@ object SpectrumMath {
     fun isRestrictedBand(
         bandNumber: Int?,
         primaryPlmn: String?,
-        additionalPlmns: List<String> = emptyList()
+        @Suppress("UNUSED_PARAMETER") additionalPlmns: List<String> = emptyList()
     ): Boolean {
         if (bandNumber == 14 || bandNumber == 53 || bandNumber == 254) return true
-        if (PlmnRegistry.normalize(primaryPlmn) in restrictedPlmns) return true
-        return additionalPlmns.any { PlmnRegistry.normalize(it) in restrictedPlmns }
+        return PlmnRegistry.normalize(primaryPlmn) in restrictedPlmns
     }
 }
