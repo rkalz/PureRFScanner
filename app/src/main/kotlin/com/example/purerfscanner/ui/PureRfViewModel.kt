@@ -260,9 +260,38 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             val mappedRilCells = scanner.mapShizukuRilCells(bundle.rilCells, sweepSubId, sweepSlot)
             val mappedOpCells = scanner.mapDiscoveredOperatorsPayload(bundle.operatorsPayload, sweepSubId, sweepSlot)
 
+            val connectedGroups = buildSet<CarrierGroup> {
+                for (sub in result.subscriptions) {
+                    PlmnRegistry.resolve(sub.networkPlmn)?.group?.let { add(it) }
+                }
+                for (obs in result.observations) {
+                    if (obs.connectionRole != ConnectionRole.NEIGHBOR || obs.isRegistered) {
+                        val grp = PlmnRegistry.resolve(obs.primaryPlmn)?.group
+                            ?: PlmnRegistry.resolve(obs.registeredNetworkPlmn)?.group
+                            ?: SpectrumMath.resolve(obs.rat, obs.arfcn, obs.reportedBands)?.exclusiveCarrier
+                        if (grp != null && grp != CarrierGroup.UNKNOWN && grp != CarrierGroup.MULTIPLE) {
+                            add(grp)
+                        }
+                    }
+                }
+            }
+
+            // For networks we are connected to, drop cached modem neighbor entries (keep serving/registered
+            // cells plus anything Shizuku RIL picks up).
+            val filteredModemObs = result.observations.filter { obs ->
+                if (obs.connectionRole != ConnectionRole.NEIGHBOR || obs.isRegistered) {
+                    true
+                } else {
+                    val obsGroup = PlmnRegistry.resolve(obs.primaryPlmn)?.group
+                        ?: obs.additionalPlmns.firstNotNullOfOrNull { PlmnRegistry.resolve(it)?.group }
+                        ?: SpectrumMath.resolve(obs.rat, obs.arfcn, obs.reportedBands)?.exclusiveCarrier
+                    obsGroup == null || obsGroup !in connectedGroups
+                }
+            }
+
             val liveExactPlmnKeys = HashSet<String>()
             val livePhysicalKeysWithPlmn = HashSet<String>()
-            for (obs in result.observations) {
+            for (obs in filteredModemObs) {
                 if (obs.arfcn != null && obs.pciOrCode != null) {
                     val phys = "${obs.simSlotIndex}:${obs.rat}:${obs.arfcn}:${obs.pciOrCode}"
                     if (obs.primaryPlmn != null) {
@@ -289,7 +318,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            val representedPlmns = (result.observations + uniqueRil)
+            val representedPlmns = (filteredModemObs + uniqueRil)
                 .mapNotNull { it.primaryPlmn }
                 .toHashSet()
             val uniqueOperators = mappedOpCells.filter { op ->
@@ -298,10 +327,16 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val combinedObs = scanner.enrichWithPhysicalBandwidths(
-                result.observations + uniqueRil + uniqueOperators,
+                filteredModemObs + uniqueRil + uniqueOperators,
                 bundle.physicalChannels
             )
             val resolved = liveEngine.processScanBatch(combinedObs, result.scannedAtEpochMs)
+                .filter { cell ->
+                    cell.raw.isFromShizukuRilScan ||
+                        cell.raw.connectionRole != ConnectionRole.NEIGHBOR ||
+                        cell.raw.isRegistered ||
+                        cell.inference.primaryGroup !in connectedGroups
+                }
             val fmt = SimpleDateFormat("HH:mm:ss", Locale.US).format(Date(result.scannedAtEpochMs))
             val eval = ScanModeEvaluator.evaluate(result.subscriptions)
             val cacheSnap = liveEngine.snapshotCacheEntries()
@@ -429,7 +464,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.13) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.14) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")
