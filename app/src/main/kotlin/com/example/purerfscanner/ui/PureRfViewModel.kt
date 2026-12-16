@@ -312,7 +312,22 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            val representedPlmns = (filteredModemObs + uniqueRil)
+            val rilPhysWithPlmn = HashSet<String>()
+            for (ril in uniqueRil) {
+                if (ril.arfcn != null && ril.pciOrCode != null && ril.primaryPlmn != null) {
+                    rilPhysWithPlmn += "${ril.simSlotIndex}:${ril.rat}:${ril.arfcn}:${ril.pciOrCode}"
+                }
+            }
+            val dedupedModemObs = filteredModemObs.filter { obs ->
+                if (obs.primaryPlmn == null && obs.arfcn != null && obs.pciOrCode != null) {
+                    val phys = "${obs.simSlotIndex}:${obs.rat}:${obs.arfcn}:${obs.pciOrCode}"
+                    phys !in rilPhysWithPlmn
+                } else {
+                    true
+                }
+            }
+
+            val representedPlmns = (dedupedModemObs + uniqueRil)
                 .mapNotNull { it.primaryPlmn }
                 .toHashSet()
             val uniqueOperators = mappedOpCells.filter { op ->
@@ -321,7 +336,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             }
 
             val combinedObs = scanner.enrichWithPhysicalBandwidths(
-                filteredModemObs + uniqueRil + uniqueOperators,
+                dedupedModemObs + uniqueRil + uniqueOperators,
                 bundle.physicalChannels
             )
             val resolved = liveEngine.processScanBatch(combinedObs, result.scannedAtEpochMs)

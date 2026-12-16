@@ -433,9 +433,9 @@ private fun SpectrumSweepConsole(
             cells = cells
         )
 
-        // 2. 3-Segment Phase Progress & Active Stage
-        val phaseIndex = shiz.rilPhaseIndex.coerceIn(1, shiz.rilPhaseTotal.coerceAtLeast(1))
-        val phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(3)
+        // 2. 5-Segment Phase Progress & Active Stage
+        val phaseTotal = shiz.rilPhaseTotal.coerceAtLeast(5)
+        val phaseIndex = shiz.rilPhaseIndex.coerceIn(1, phaseTotal)
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -447,7 +447,7 @@ private fun SpectrumSweepConsole(
                     text = when {
                         isSweeping -> shiz.rilActiveStageLabel.ifBlank { "Sweeping 5G NR & LTE..." }
                         shiz.state == ShizukuConnectionState.READY ->
-                            shiz.rilStatusMessage.ifBlank { "Ready — 5G NR first, then LTE & NTN" }
+                            shiz.rilStatusMessage.ifBlank { "Ready — NTN, 5G NR, LTE & mmWave Sweep" }
                         else -> shiz.rilStatusMessage
                     },
                     color = RfColors.TextPrimary,
@@ -469,26 +469,24 @@ private fun SpectrumSweepConsole(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                PhaseSegmentBar(
-                    label = "1 · Starlink B25",
-                    active = isSweeping && phaseIndex == 1,
-                    done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > 1,
-                    modifier = Modifier.weight(1f)
+                val phaseLabels = listOf(
+                    "1 · NTN",
+                    "2 · 5G Sub3",
+                    "3 · 5G C-Bnd",
+                    "4 · LTE",
+                    "5 · LAA/mmW"
                 )
-                PhaseSegmentBar(
-                    label = "2 · NTN S/L-Band",
-                    active = isSweeping && phaseIndex == 2,
-                    done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > 2,
-                    modifier = Modifier.weight(1f)
-                )
-                PhaseSegmentBar(
-                    label = "3 · 5G NR / LTE",
-                    active = isSweeping && phaseIndex >= 3,
-                    done = !isSweeping && shiz.rilElapsedSeconds > 0,
-                    modifier = Modifier.weight(1f)
-                )
+                phaseLabels.forEachIndexed { idx, lbl ->
+                    val num = idx + 1
+                    PhaseSegmentBar(
+                        label = lbl,
+                        active = isSweeping && phaseIndex == num,
+                        done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > num,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
 

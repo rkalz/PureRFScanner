@@ -41,7 +41,7 @@ data class ShizukuUiSnapshot(
     val rilScanActive: Boolean = false,
     val rilDiscoveredCount: Int = 0,
     val rilPhaseIndex: Int = 0,
-    val rilPhaseTotal: Int = 3,
+    val rilPhaseTotal: Int = 5,
     val rilElapsedSeconds: Int = 0,
     val rilActiveStageLabel: String = "",
     val rilDiscoveredPlmns: List<String> = emptyList(),
