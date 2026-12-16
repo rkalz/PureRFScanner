@@ -1,61 +1,72 @@
 # Pure-RF Infrastructure & Android NTN Scanner
 
-An air-gapped, zero-network Android RF analyzer (`com.example.purerfscanner`) that maps physical cellular infrastructure (AT&T, Verizon, T-Mobile) and 3GPP Non-Terrestrial Network (NTN) satellite bands directly from baseband telemetry and optional Shizuku UID 2000 RIL hardware sweeps.
+An air-gapped, zero-network Android RF analyzer (`com.example.purerfscanner`) that maps physical cellular infrastructure (AT&T, Verizon, T-Mobile) and 3GPP Non-Terrestrial Network (NTN) satellite bands directly from baseband telemetry and optional Shizuku `UID 2000` RIL hardware sweeps.
 
-**Current Version:** `2.7.29` (`versionCode = 43`)  
+**Current Version:** `2.8.0` (`versionCode = 44`)  
 **Targets:** `minSdk = 30` (Android 11) · `compileSdk = 35` · `targetSdk = 35`
 
 ## Privacy & Security Architecture
 
 - **Zero `INTERNET` Permission:** Neither `android.permission.INTERNET` nor `android.permission.ACCESS_NETWORK_STATE` is declared in `AndroidManifest.xml`.
 - **Zero GPS Fix Calls:** `LocationManager` is never queried for coordinates. `ACCESS_FINE_LOCATION` and `READ_PHONE_STATE` are requested solely because Android gates `TelephonyManager` cell and Dual-SIM APIs behind them.
-- **100% On-Device Inference:** All PLMN resolution, spectrum math, and carrier inference run locally without external databases or network lookups.
+- **100% On-Device Inference:** All PLMN resolution, spectrum math, and carrier inference run locally against packaged TSV reference catalogs without external databases or network lookups.
 
 ## How It Works
 
-Pure-RF combines standard Android baseband telemetry with optional privileged RIL hardware sweeps and an offline RF inference pipeline to map physical cellular and satellite infrastructure without touching the network:
-
-1. **Live Baseband Acquisition (`TelephonyManager`):** Queries each active SIM slot (`getAllCellInfo()`, `ServiceState`, and `NetworkSelectionState`) to capture primary and secondary serving cells, raw signal metrics (`RSRP`, `RSRQ`, `SINR`, `RSSI`), and native AOSP NTN state. Live baseband snapshots remain the sole source of truth for active serving connections.
-2. **Optional Shizuku Hardware RIL Sweep (`UID 2000`):** Unprivileged Android APIs hide rival carriers on uncamped bands and often omit `MCC-MNC` on secondary carriers. When Shizuku is running, Pure-RF binds a `UID 2000` (`com.android.shell`) `UserService` that drives `ITelephony.requestNetworkScan` directly over Binder across a 5-phase band DAG (`1 · NTN` → `2 · 5G Sub3` → `3 · 5G C-Bnd` → `4 · LTE` → `5 · LAA/mmW`) while reading `PhysicalChannelConfig` bandwidths and `SatelliteController` telemetry from `dumpsys`. RIL sweep cells are ingested strictly as `NEIGHBOR` observations so uncamped AT&T, Verizon, T-Mobile, CBRS, and NTN towers are decoded without false connected indicators.
-3. **Live + RIL Fusion & Lifecycle Gating:** On `Dispatchers.IO`, the ViewModel merges live serving cells with SIB1-decoded RIL discoveries—letting Tier 1 RIL PLMNs supersede unlabelled modem entries on matching `(SIM, RAT, ARFCN, PCI)` and filtering out cached non-RIL neighbor clutter on connected networks. Active hardware sweeps automatically pause when the app leaves the foreground (`onStop()` / `onCleared()`).
-4. **Spectrum Math & Physical RAN Inference:** Each observation's `ARFCN`/`EARFCN` is mapped to exact frequencies and post-2026 US band/sub-block allocations. Virtual and MVNO broadcasts (e.g., FirstNet, Boost, Google Fi, Visible, ex-Sprint) collapse onto their physical RAN or satellite owner (AT&T, Verizon, T-Mobile, SpaceX Starlink, Skylo, AST SpaceMobile), while unlabelled cells resolve through a 5-tier cascade—from direct SIB1 PLMN and cross-SIM correlation down to spectrum exclusivity, PCI/SSS co-sector heuristics, and primary-network secondary grouping.
-5. **Spectrum Instrument Presentation:** Resolved carriers render in a connected-first collapsible MNO hierarchy below a logarithmic `600 MHz – 39 GHz` spectrum timeline, paired with linear dBm meters, 5-phase sweep telemetry, and plain-text report export.
-
-## Key Capabilities
-
-- **Dual-SIM Baseband Telemetry (`DualSimCellScanner`):** Reads per-subscription `TelephonyManager` cell snapshots, distinguishes `PRIMARY_SERVING` vs. `SECONDARY_SERVING` vs. `NEIGHBOR` cells, and tracks `ServiceState.isUsingNonTerrestrialNetwork()` and `NetworkSelectionState`.
-- **5-Tier Physical Infrastructure Inference (`PureRfInferenceEngine`):**
-  - **Tier 1 (`BROADCAST_PLMN`):** Direct SIB1 PLMN decoding, collapsing virtual/MVNO overlays (e.g., FirstNet `313-100` onto AT&T `310-410`, ex-Sprint `311-490` onto T-Mobile `310-260`).
-  - **Tier 2 (`CROSS_SIM_CACHE`):** Cross-SIM and session frequency/PCI correlation.
-  - **Tier 3 (`SPECTRUM_EXCLUSIVE`):** Post-2026 single-operator spectrum math (`SpectrumMath`).
-  - **Tier 4 (`RF_HEURISTIC_LOCK`):** Co-sector PCI, 3-sector SSS group, CLR 850 A/B complement, C-Band sub-block, and NR PCS signature heuristics.
-  - **Tier 5 (`SHARED_CANDIDATES`):** Shared-spectrum candidates; unlabelled live modem cells eligible for the SIM's primary network are temporarily grouped under that primary carrier as assumed secondaries until a RIL sweep decodes SIB1.
-- **Shizuku UID 2000 Unified RIL Sweep (`PrivilegedRfUserService`, `ShizukuController`):**
-  - Runs a 5-phase `ITelephony.requestNetworkScan` DAG (`1 · NTN`, `2 · 5G Sub3`, `3 · 5G C-Bnd`, `4 · LTE`, `5 · LAA/mmW`) across US terrestrial and NTN satellite bands (`EMTC_NTN`, `NR_NTN`, `NB_IOT_NTN`, `PROPRIETARY`).
-  - Parses `dumpsys telephony.registry` `PhysicalChannelConfig` bandwidths and `dumpsys phone` `SatelliteController` NTN state.
-  - Automatically pauses active sweeps when backgrounding or closing the app (`MainActivity.onStop()` / `PureRfViewModel.onCleared()`), resuming on foreground only if Continuous mode was enabled.
-- **Instrument UI (`PureRfScreen`):** Logarithmic spectrum timeline (600 MHz – mmWave), 5-phase progress bar, Dual-SIM readiness cards, carrier-grouped expandable telemetry rows, Demo RF mode, and one-tap plain-text report export.
+1. **Live Baseband Acquisition (`DualSimCellScanner`, `CellInfoMapper`):** Queries each active SIM slot (`getAllCellInfo()`, `ServiceState`, `NetworkSelectionState`) to capture primary and secondary serving cells, signal metrics (`RSRP`, `RSRQ`, `SINR`, `RSSI`), and native AOSP NTN state.
+2. **Optional Shizuku Hardware RIL Sweep (`PrivilegedRfUserService`, `RilSweepRunner`, `RilSweepCatalog`):** Binds a `UID 2000` (`com.android.shell`) `UserService` driving `ITelephony.requestNetworkScan` across a declarative 5-phase band DAG (`1 · NTN` → `2 · 5G Sub3` → `3 · 5G C-Bnd` → `4 · LTE` → `5 · LAA/mmW`) while parsing `PhysicalChannelConfig` bandwidths and `SatelliteController` telemetry via `ModemDumpsysParser`. RIL sweep observations stay `NEIGHBOR` so only live serving cells render connected borders.
+3. **Live + RIL Fusion (`ObservationFusion`):** Merges live serving cells with SIB1-decoded RIL discoveries on `Dispatchers.IO`, letting Tier-1 RIL PLMNs supersede unlabelled modem entries on matching `(SIM, RAT, ARFCN, PCI)` and filtering stale non-RIL neighbor clutter on connected carriers. Active sweeps pause automatically on `onStop()` / `onCleared()`.
+4. **Table-Driven Spectrum Math & 5-Tier RAN Inference (`SpectrumMath`, `SpectrumCatalog`, `PlmnRegistry`, `PureRfInferenceEngine`, `RfHeuristics`):** Maps channels and PLMNs using declarative tables under `app/src/main/resources/rf/`, collapses MVNO/overlay broadcasts (FirstNet, Boost, Google Fi, Visible, ex-Sprint) onto physical RAN owners, and resolves unlabelled cells via SIB1, cross-SIM cache, exclusive spectrum rules, co-sector/SSS/sub-block RF heuristics, and primary-network secondary grouping.
+5. **Spectrum Instrument UI (`PureRfScreen` & sections):** Logarithmic `600 MHz – 39 GHz` spectrum timeline, 5-phase progress bar, Dual-SIM readiness cards, collapsible MNO hierarchy, and plain-text report export (`RfReportFormatter`).
 
 ## Project Structure
 
 ```text
-app/src/main/kotlin/com/example/purerfscanner/
-├── MainActivity.kt                  # Edge-to-edge Compose host & onResume/onStop lifecycle hooks
-├── model/RfModels.kt                # Core models, NTN enums, InferenceTier, CarrierGroup
-├── rf/
-│   ├── DualSimCellScanner.kt        # TelephonyManager Dual-SIM scanner & CellInfo mapper
-│   ├── PlmnRegistry.kt              # Physical RAN & NTN PLMN registry
-│   ├── PureRfInferenceEngine.kt     # 5-tier inference, twin collapsing, primary assumption
-│   ├── ScanModeEvaluator.kt         # Manual vs. Auto network selection readiness evaluator
-│   ├── SpectrumMath.kt              # ARFCN/EARFCN frequency & US band/sub-block math
-│   └── DemoRfSnapshots.kt           # Synthetic Dual-SIM + Starlink EMTC_NTN demo dataset
-├── shizuku/
-│   ├── PrivilegedRfUserService.kt   # Shizuku UID 2000 service (5-phase RIL DAG & dumpsys parser)
-│   └── ShizukuController.kt         # Binder lifecycle, status polling, sweep control
-└── ui/
-    ├── PureRfViewModel.kt           # Live/RIL merge, connected-carrier filtering, sweep monitor
-    ├── PureRfScreen.kt              # Spectrum instrument UI & telemetry cards
-    └── PureRfTheme.kt               # Matte graphite palette & carrier/tier colors
+app/src/main/
+├── resources/rf/
+│   ├── plmns.tsv                     # Physical RAN & NTN satellite PLMN catalog
+│   ├── alpha_aliases.tsv             # MVNO filter tokens & operator alpha matchers
+│   ├── eutra_bands.tsv               # 3GPP TS 36.101 / 36.102 E-UTRA EARFCN table
+│   ├── nr_bands.tsv                  # 3GPP TS 38.104 / 38.101-5 NR band & normalization table
+│   ├── us_spectrum_rules.tsv         # Post-2026 US exclusive & shared spectrum rules
+│   └── ril_stages.tsv                # 5-phase 25-stage Shizuku RIL sweep DAG
+└── kotlin/com/example/purerfscanner/
+    ├── MainActivity.kt               # Edge-to-edge Compose host & lifecycle hooks
+    ├── model/
+    │   ├── RfModels.kt               # Domain models, typed sector keys, NTN & tier enums
+    │   └── RilPhase.kt               # Shared 5-phase RIL schedule enum
+    ├── rf/
+    │   ├── RfResourceTables.kt       # Pure-Kotlin classpath TSV loader
+    │   ├── PlmnRegistry.kt           # Table-driven physical RAN & NTN PLMN resolver
+    │   ├── SpectrumCatalog.kt        # Lazy 3GPP band & US spectrum TSV loaders
+    │   ├── SpectrumMath.kt           # ARFCN/EARFCN & US sub-block math engine
+    │   ├── PureRfInferenceEngine.kt  # Stateful cache, twin collapse & 5-tier pipeline
+    │   ├── RfHeuristics.kt           # Tier-4 co-sector/SSS/sub-block heuristics
+    │   ├── CellInfoMapper.kt         # CellInfo sanitizer, NTN classifier & BW enricher
+    │   ├── ObservationFusion.kt      # Live + Shizuku RIL deduplication & neighbor filter
+    │   ├── DualSimCellScanner.kt     # TelephonyManager Dual-SIM baseband reader
+    │   └── ScanModeEvaluator.kt      # Auto vs. Manual network selection evaluator
+    ├── shizuku/
+    │   ├── RilSweepCatalog.kt        # Declarative RIL stage loader
+    │   ├── RilIpcCodec.kt            # Shared AIDL status, channel & operator wire codec
+    │   ├── TelephonyBinderBridge.kt  # Direct ITelephony / ISub Binder reflection helpers
+    │   ├── ModemDumpsysParser.kt     # Shell grants & pre-compiled dumpsys parsers
+    │   ├── RilSweepRunner.kt         # 5-phase HandlerThread RIL sweep state machine
+    │   ├── PrivilegedRfUserService.kt # UID 2000 AIDL service & async dumpsys cache
+    │   └── ShizukuController.kt      # Binder lifecycle & telemetry poller
+    └── ui/
+        ├── PureRfViewModel.kt        # UI state & sweep lifecycle coordinator
+        ├── AntennaGrouping.kt        # Pure cell filtering & MNO hierarchy sorting
+        ├── RfReportFormatter.kt      # Concise plain-text clipboard report builder
+        ├── PureRfScreen.kt           # Screen scaffold & list composition
+        ├── InstrumentTopBar.kt       # Header bar, sweep timer & action pills
+        ├── SpectrumConsoleSection.kt # 5-phase sweep controls & RIL diagnostics
+        ├── SpectrumBandTimeline.kt   # Log 600 MHz – 39 GHz spectrum canvas & phase bars
+        ├── SimStatusCards.kt         # Permission, warning, readiness & Dual-SIM cards
+        ├── FilterBarSection.kt       # Quick filter strip
+        ├── AntennaCards.kt           # MNO group headers & expandable telemetry cards
+        ├── TelemetryPrimitives.kt    # Signal meters, chips & telemetry grid rows
+        └── PureRfTheme.kt            # Matte graphite palette & carrier/tier colors
 ```
 
 ## Build, Verify & Deploy

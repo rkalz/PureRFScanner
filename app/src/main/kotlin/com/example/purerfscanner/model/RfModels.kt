@@ -1,25 +1,27 @@
 package com.example.purerfscanner.model
 
-enum class RatType(val label: String) {
-    NR("5G NR"),
-    LTE("LTE"),
-    WCDMA("WCDMA"),
-    GSM("GSM")
+enum class RatType(
+    val label: String,
+    val channelLabel: String,
+    val codeLabel: String,
+    val areaLabel: String
+) {
+    NR("5G NR", "NR-ARFCN", "PCI", "TAC"),
+    LTE("LTE", "EARFCN", "PCI", "TAC"),
+    WCDMA("WCDMA", "UARFCN", "PSC", "LAC"),
+    GSM("GSM", "ARFCN", "BSIC", "LAC")
 }
 
 enum class ConnectionRole(val label: String) {
     PRIMARY_SERVING("PRIMARY SERVING"),
     SECONDARY_SERVING("SECONDARY (EN-DC / CA)"),
-    NEIGHBOR("NEIGHBOR")
+    NEIGHBOR("NEIGHBOR");
+
+    val isServing: Boolean
+        get() = this != NEIGHBOR
 }
 
-/**
- * Exact AOSP `android.telephony.satellite.SatelliteManager.@NTRadioTechnology` constants.
- */
-enum class AndroidNtRadioTechnology(
-    val code: Int,
-    val constantName: String
-) {
+enum class AndroidNtRadioTechnology(val code: Int, val constantName: String) {
     UNKNOWN(0, "NT_RADIO_TECHNOLOGY_UNKNOWN"),
     NB_IOT_NTN(1, "NT_RADIO_TECHNOLOGY_NB_IOT_NTN"),
     NR_NTN(2, "NT_RADIO_TECHNOLOGY_NR_NTN"),
@@ -27,13 +29,7 @@ enum class AndroidNtRadioTechnology(
     PROPRIETARY(4, "NT_RADIO_TECHNOLOGY_PROPRIETARY")
 }
 
-/**
- * Exact AOSP `android.telephony.satellite.NtnSignalStrength.@NtnSignalStrengthLevel` constants.
- */
-enum class AndroidNtnSignalStrengthLevel(
-    val level: Int,
-    val constantName: String
-) {
+enum class AndroidNtnSignalStrengthLevel(val level: Int, val constantName: String) {
     NONE(0, "NTN_SIGNAL_STRENGTH_NONE"),
     POOR(1, "NTN_SIGNAL_STRENGTH_POOR"),
     MODERATE(2, "NTN_SIGNAL_STRENGTH_MODERATE"),
@@ -41,57 +37,22 @@ enum class AndroidNtnSignalStrengthLevel(
     GREAT(4, "NTN_SIGNAL_STRENGTH_GREAT");
 
     companion object {
-        fun fromSignalLevel(level: Int, hasSignal: Boolean): AndroidNtnSignalStrengthLevel {
-            if (!hasSignal) return NONE
-            return when (level.coerceIn(0, 4)) {
-                0 -> NONE
-                1 -> POOR
-                2 -> MODERATE
-                3 -> GOOD
-                else -> GREAT
-            }
-        }
+        fun fromSignalLevel(level: Int, hasSignal: Boolean): AndroidNtnSignalStrengthLevel =
+            if (!hasSignal) NONE else entries[level.coerceIn(0, 4)]
     }
 }
 
-enum class NetworkSelectionState(
-    val shortLabel: String,
-    val isRightForWideScan: Boolean
-) {
-    MANUAL(
-        shortLabel = "AUTO SELECT: OFF (MANUAL)",
-        isRightForWideScan = true
-    ),
-    AUTO(
-        shortLabel = "AUTO SELECT: ON",
-        isRightForWideScan = false
-    ),
-    UNKNOWN(
-        shortLabel = "SELECT MODE: UNKNOWN",
-        isRightForWideScan = false
-    )
+enum class NetworkSelectionState(val shortLabel: String, val isRightForWideScan: Boolean) {
+    MANUAL("AUTO SELECT: OFF (MANUAL)", isRightForWideScan = true),
+    AUTO("AUTO SELECT: ON", isRightForWideScan = false),
+    UNKNOWN("SELECT MODE: UNKNOWN", isRightForWideScan = false)
 }
 
-enum class ScanModeReadiness(
-    val badgeText: String,
-    val isOptimal: Boolean
-) {
-    OPTIMAL_HYBRID_DUAL_SIM(
-        badgeText = "RIGHT SCAN MODE • DUAL-SIM HYBRID",
-        isOptimal = true
-    ),
-    OPTIMAL_MANUAL_SWEEP(
-        badgeText = "RIGHT SCAN MODE • MANUAL SWEEP",
-        isOptimal = true
-    ),
-    RESTRICTED_AUTO_SELECT(
-        badgeText = "RESTRICTED SCAN • AUTO SELECT ON",
-        isOptimal = false
-    ),
-    UNKNOWN_MODE(
-        badgeText = "SCAN MODE UNKNOWN",
-        isOptimal = false
-    )
+enum class ScanModeReadiness(val badgeText: String, val isOptimal: Boolean) {
+    OPTIMAL_HYBRID_DUAL_SIM("RIGHT SCAN MODE • DUAL-SIM HYBRID", isOptimal = true),
+    OPTIMAL_MANUAL_SWEEP("RIGHT SCAN MODE • MANUAL SWEEP", isOptimal = true),
+    RESTRICTED_AUTO_SELECT("RESTRICTED SCAN • AUTO SELECT ON", isOptimal = false),
+    UNKNOWN_MODE("SCAN MODE UNKNOWN", isOptimal = false)
 }
 
 data class ScanModeAssessment(
@@ -105,71 +66,43 @@ enum class InferenceTier(
     val tierNumber: Int,
     val code: String,
     val shortBadge: String,
-    val title: String
+    val title: String,
+    val showInQuickFilter: Boolean = false
 ) {
-    BROADCAST_PLMN(
-        tierNumber = 1,
-        code = "BROADCAST_PLMN",
-        shortBadge = "T1 SIB1",
-        title = "Tier 1 — Direct SIB1 Broadcast"
-    ),
-    CROSS_SIM_CACHE(
-        tierNumber = 2,
-        code = "CROSS_SIM_CACHE",
-        shortBadge = "T2 CROSS-SIM",
-        title = "Tier 2 — Cross-SIM & Session Frequency Cache"
-    ),
-    SPECTRUM_EXCLUSIVE(
-        tierNumber = 3,
-        code = "SPECTRUM_EXCLUSIVE",
-        shortBadge = "T3 EXCLUSIVE",
-        title = "Tier 3 — Post-2026 Exclusive Spectrum Math"
-    ),
-    RF_HEURISTIC_LOCK(
-        tierNumber = 4,
-        code = "RF_HEURISTIC_LOCK",
-        shortBadge = "T4 RF-LOCK",
-        title = "Tier 4 — Co-Sector PCI, BW & Sub-Block Lock"
-    ),
-    SHARED_CANDIDATES(
-        tierNumber = 5,
-        code = "SHARED_CANDIDATES",
-        shortBadge = "T5 UNCERTAIN",
-        title = "Tier 5 — Uncertain Shared Spectrum"
-    ),
-    UNRESOLVED_RF(
-        tierNumber = 6,
-        code = "UNRESOLVED_RF",
-        shortBadge = "UNRESOLVED",
-        title = "Insufficient RF Channel Metadata"
-    )
+    BROADCAST_PLMN(1, "BROADCAST_PLMN", "T1 SIB1", "Tier 1 · SIB1 Broadcast", showInQuickFilter = true),
+    CROSS_SIM_CACHE(2, "CROSS_SIM_CACHE", "T2 CROSS-SIM", "Tier 2 · Cross-SIM Cache"),
+    SPECTRUM_EXCLUSIVE(3, "SPECTRUM_EXCLUSIVE", "T3 EXCLUSIVE", "Tier 3 · Exclusive Spectrum", showInQuickFilter = true),
+    RF_HEURISTIC_LOCK(4, "RF_HEURISTIC_LOCK", "T4 RF-LOCK", "Tier 4 · RF Heuristic Lock", showInQuickFilter = true),
+    SHARED_CANDIDATES(5, "SHARED_CANDIDATES", "T5 UNCERTAIN", "Tier 5 · Shared Spectrum", showInQuickFilter = true),
+    UNRESOLVED_RF(6, "UNRESOLVED_RF", "UNRESOLVED", "Unresolved RF")
 }
 
-/**
- * Physical RAN & Non-Terrestrial Satellite Infrastructure Operators ONLY.
- * Virtual networks / MVNOs (FirstNet, Google Fi, Boost, Xfinity, Visible, Mint, Cricket, etc.)
- * are collapsed directly onto the physical network operator that owns and radiates the RF carrier.
- */
 enum class CarrierGroup(
     val displayName: String,
+    val canonicalPlmn: String? = null,
+    val isBigThree: Boolean = false,
     val isSatelliteNtnOperator: Boolean = false
 ) {
-    VERIZON("Verizon"),
-    ATT("AT&T"),
-    TMOBILE("T-Mobile"),
-    SPACEX_STARLINK("SpaceX Starlink", isSatelliteNtnOperator = true),
-    SKYLO("Skylo NTN", isSatelliteNtnOperator = true),
-    AST_SPACEMOBILE("AST SpaceMobile", isSatelliteNtnOperator = true),
-    ELVEO("Elveo Mobile", isSatelliteNtnOperator = true),
-    GLOBALSTAR("Globalstar", isSatelliteNtnOperator = true),
+    VERIZON("Verizon", canonicalPlmn = "311-480", isBigThree = true),
+    ATT("AT&T", canonicalPlmn = "310-410", isBigThree = true),
+    TMOBILE("T-Mobile", canonicalPlmn = "310-260", isBigThree = true),
+    SPACEX_STARLINK("SpaceX Starlink", canonicalPlmn = "310-830", isSatelliteNtnOperator = true),
+    SKYLO("Skylo NTN", canonicalPlmn = "901-98", isSatelliteNtnOperator = true),
+    AST_SPACEMOBILE("AST SpaceMobile", canonicalPlmn = "901-57", isSatelliteNtnOperator = true),
+    ELVEO("Elveo Mobile", canonicalPlmn = "314-590", isSatelliteNtnOperator = true),
+    GLOBALSTAR("Globalstar", canonicalPlmn = "901-01", isSatelliteNtnOperator = true),
     GRAIN_DIVESTED("Idle / Grain Mgmt (ex-Sprint 800)"),
-    CBRS_SHARED("CBRS OnGo"),
+    CBRS_SHARED("CBRS OnGo", canonicalPlmn = "315-010"),
     OTHER("Regional MNO"),
     MULTIPLE("Uncertain"),
     UNKNOWN("Unknown");
 
-    fun canonicalBigThree(): CarrierGroup = this
+    val isConcreteOperator: Boolean
+        get() = this != MULTIPLE && this != UNKNOWN
 }
+
+data class SectorKey(val rat: RatType, val arfcn: Int, val pciOrCode: Int)
+data class SimSectorKey(val simSlotIndex: Int, val sector: SectorKey)
 
 data class SimSubscriptionSnapshot(
     val subscriptionId: Int,
@@ -189,39 +122,48 @@ data class RawCellObservation(
     val subscriptionId: Int,
     val simSlotIndex: Int,
     val simCarrierName: String,
-    val registeredNetworkPlmn: String?,
+    val registeredNetworkPlmn: String? = null,
     val rat: RatType,
-    val isRegistered: Boolean,
-    val connectionRole: ConnectionRole,
-    val mcc: String?,
-    val mnc: String?,
-    val additionalPlmns: List<String>,
-    val operatorAlpha: String?,
-    val arfcn: Int?,
-    val reportedBands: List<Int>,
-    val pciOrCode: Int?,
-    val tacOrLac: Int?,
-    val cellIdentityLong: Long?,
-    val bandwidthKhz: Int?,
-    val primaryDbm: Int?,
-    val rsrqDb: Int?,
-    val sinrDb: Int?,
-    val csiRsrpDbm: Int?,
-    val csiSinrDb: Int?,
-    val rssiDbm: Int?,
-    val cqi: Int?,
-    val timingAdvance: Int?,
-    val signalLevel: Int,
+    val isRegistered: Boolean = false,
+    val connectionRole: ConnectionRole = ConnectionRole.NEIGHBOR,
+    val mcc: String? = null,
+    val mnc: String? = null,
+    val additionalPlmns: List<String> = emptyList(),
+    val operatorAlpha: String? = null,
+    val arfcn: Int? = null,
+    val reportedBands: List<Int> = emptyList(),
+    val pciOrCode: Int? = null,
+    val tacOrLac: Int? = null,
+    val cellIdentityLong: Long? = null,
+    val bandwidthKhz: Int? = null,
+    val primaryDbm: Int? = null,
+    val rsrqDb: Int? = null,
+    val sinrDb: Int? = null,
+    val csiRsrpDbm: Int? = null,
+    val csiSinrDb: Int? = null,
+    val rssiDbm: Int? = null,
+    val cqi: Int? = null,
+    val timingAdvance: Int? = null,
+    val signalLevel: Int = 0,
     val isFromShizukuRilScan: Boolean = false,
     val isNtnSatellite: Boolean = false,
     val serviceStateNtnActive: Boolean = false,
     val ntRadioTechnology: AndroidNtRadioTechnology? = null
 ) {
+    val isServingOrRegistered: Boolean
+        get() = connectionRole.isServing || isRegistered
+
+    val sectorKey: SectorKey?
+        get() = if (arfcn != null && pciOrCode != null) SectorKey(rat, arfcn, pciOrCode) else null
+
+    val simSectorKey: SimSectorKey?
+        get() = sectorKey?.let { SimSectorKey(simSlotIndex, it) }
+
     val primaryPlmn: String?
         get() {
             val c = mcc?.trim().orEmpty()
             val n = mnc?.trim().orEmpty()
-            return if (c.length == 3 && n.length in 2..3 && c.all { it.isDigit() } && n.all { it.isDigit() }) {
+            return if (c.length == 3 && n.length in 2..3 && c.all(Char::isDigit) && n.all(Char::isDigit)) {
                 "$c-$n"
             } else {
                 null

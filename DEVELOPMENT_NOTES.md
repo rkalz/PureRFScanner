@@ -1,6 +1,14 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.7.29`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.0`), why each occurred, and how it was resolved.
+
+---
+
+### 0. Modular Architecture Refactor, TSV Catalogs & Demo Removal (`v2.8.0`)
+- **Symptom:** Core classes had grown into 550–1,586-line monoliths (`PrivilegedRfUserService`, `PureRfScreen`, `DualSimCellScanner`, `SpectrumMath`, `PureRfInferenceEngine`, `PureRfViewModel`), static RF/PLMN/RIL tables were hardcoded inline in Kotlin logic, status/reasoning copy was overly wordy (including raw RIL trace tails appended onto the main console status), idle infinite animations ran continuously, and synthetic Demo mode added unused UI/state overhead.
+- **Fix:**
+  - Externalized PLMN, alpha-alias, E-UTRA, NR, US spectrum, and 25-stage 5-phase RIL DAG tables into `app/src/main/resources/rf/*.tsv` (`-keepdirectories rf/**`), loaded via pure-Kotlin `RfResourceTables`.
+  - Split `shizuku/`, `rf/`, and `ui/` into single-responsibility modules (<400 lines each), extracted unit-tested `ObservationFusion` and `RilIpcCodec`, separated RIL trace diagnostics from console status copy, gated infinite sweep animations on `isSweeping`, shut down executors on teardown, and removed Demo mode completely.
 
 ---
 

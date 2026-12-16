@@ -1,0 +1,26 @@
+# 3GPP TS 38.104 / TS 38.101-5 NR Downlink Band Inference & US Normalization Table
+# Format: band <TAB> minMhz <TAB> maxMhz <TAB> normalizeFromCsv <TAB> preferIfPresentCsv <TAB> isNtn <TAB> isUpperMidOrHigh
+
+71	617.0	652.0	-	-	false	false
+29	717.0	728.0	-	-	false	false
+12	729.0	746.0	-	-	false	false
+13	746.0	756.0	-	-	false	false
+14	758.0	768.0	-	-	false	false
+26	859.0	868.999	-	-	false	false
+5	869.0	894.0	26	5	false	false
+255	1525.0	1559.0	-	-	true	false
+25	1930.0	1995.0	-	-	false	false
+70	1995.0	2020.0	-	-	true	false
+66	2110.0	2200.0	1,65	66,256	false	false
+30	2350.0	2360.0	-	-	false	false
+53	2483.5	2495.999	-	-	false	false
+254	2483.5	2495.999	-	-	true	false
+41	2496.0	2690.0	-	-	false	true
+48	3550.0	3700.0	-	-	false	true
+77	3300.0	4200.0	-	-	false	true
+78	3300.0	3800.0	-	-	false	true
+256	2170.0	2200.0	-	-	true	false
+258	24250.0	27500.0	-	-	false	true
+261	27500.0	28350.0	257	261	false	true
+257	26500.0	29500.0	-	-	false	true
+260	37000.0	40000.0	-	-	false	true

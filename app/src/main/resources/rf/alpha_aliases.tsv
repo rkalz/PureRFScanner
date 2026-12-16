@@ -1,0 +1,12 @@
+# Operator Alpha Branding Filters & Physical RAN Aliases
+# Format: kind <TAB> carrierGroup <TAB> tokensCsv
+
+IGNORE_MVNO	UNKNOWN	Google Fi,Project Fi,FirstNet,Boost,Mint,Visible,Xfinity,Spectrum,Cricket,Metro,TracFone,Straight Talk,Consumer Cellular,US Mobile,Helium,Ting,Ultra
+MATCH_GROUP	VERIZON	Verizon
+MATCH_GROUP	ATT	AT&T,ATT
+MATCH_GROUP	TMOBILE	T-Mobile,Sprint,UScellular
+MATCH_GROUP	SPACEX_STARLINK	Starlink,SpaceX
+MATCH_GROUP	SKYLO	Skylo
+MATCH_GROUP	AST_SPACEMOBILE	AST,SpaceMobile
+MATCH_GROUP	ELVEO	Elveo,Lynk,Omnispace
+MATCH_GROUP	GLOBALSTAR	Globalstar

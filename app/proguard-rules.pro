@@ -1,5 +1,6 @@
 -keep class com.example.purerfscanner.** { *; }
 -keep class rikka.shizuku.** { *; }
 -keep class moe.shizuku.** { *; }
+-keepdirectories rf/**
 -dontwarn rikka.shizuku.**
 -dontwarn moe.shizuku.**

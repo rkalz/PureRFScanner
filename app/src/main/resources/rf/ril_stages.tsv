@@ -1,0 +1,37 @@
+# 5-Phase Unified Shizuku Hardware RIL Sweep DAG
+# Format: id <TAB> shortTag <TAB> phase <TAB> accessRat <TAB> bandsCsv <TAB> channelsCsv <TAB> dwellSec <TAB> onCompleteId <TAB> onErrorId <TAB> label
+
+# Phase 1: NTN Satellite Constellations
+p2_starlink_b25_ch	StarB25Ch	NTN	EUTRAN	25	8665,8660,8670,8655,8675	12	p3_starlink_n70	p2_starlink_b25_full	Starlink B25 G-Block (EMTC_NTN)
+p2_starlink_b25_full	StarB25Full	NTN	EUTRAN	25	-	12	p3_starlink_n70	p3_starlink_n70	Starlink PCS B25 (EMTC_NTN)
+p3_starlink_n70	StarN70	NTN	NGRAN	70	-	11	p3_sband_b23_b53	p3_sband_b23_b53	Starlink AWS-4 n70 (NR_NTN)
+p3_sband_b23_b53	SBand23_53	NTN	EUTRAN	23,53	-	10	p3_ntn_n255_n256	p3_ntn_n255_n256	NTN S-Band (B23 / Globalstar B53)
+p3_ntn_n255_n256	NR255_256	NTN	NGRAN	255,256	-	10	p1_nr_tmobile_n41	p1_nr_tmobile_n41	3GPP NTN L/S-Band (n255 / n256)
+
+# Phase 2: 5G NR Sub-3 GHz
+p1_nr_tmobile_n41	NR_n41	NR_SUB3	NGRAN	41	-	12	p1_nr_tmobile_lp	p1_nr_tmobile_lp	T-Mobile 5G NR (n41 · 2.5 GHz)
+p1_nr_tmobile_lp	NR_n71_25	NR_SUB3	NGRAN	71,25	-	14	p1_nr_low_mid	p1_nr_low_mid	T-Mobile 5G NR (n71 / n25)
+p1_nr_low_mid	NR_AVLM	NR_SUB3	NGRAN	5,2,66	-	16	p1_nr_foreign_excl	p1_nr_foreign_safe	AT&T / Verizon 5G NR (n5 / n2 / n66)
+p1_nr_foreign_safe	NR_AVS	NR_SUB3	NGRAN	5,66	-	14	p1_nr_foreign_excl	p1_nr_foreign_excl	AT&T / Verizon 5G NR Fallback (n5 / n66)
+
+# Phase 3: 5G NR C-Band, DoD, CBRS & Extra NR
+p1_nr_foreign_excl	NR_CBND	NR_CBAND	NGRAN	77	-	18	p1_nr_us_extra	p1_nr_us_extra	5G NR C-Band / DoD (n77)
+p1_nr_us_extra	NR_USX	NR_CBAND	NGRAN	12,13,14,30,26,29,53,254	-	12	p1_nr_cbrs_ext	p1_nr_us_extra_safe	US 5G NR Low / S-Band (n12–n53)
+p1_nr_us_extra_safe	NR_USXS	NR_CBAND	NGRAN	12,14,30	-	10	p1_nr_cbrs_ext	p1_nr_cbrs_ext	US 5G NR Fallback (n12 / n14 / n30)
+p1_nr_cbrs_ext	NR_CBRS	NR_CBAND	NGRAN	48,78	-	12	p1_lte_foreign_excl	p1_nr_cbrs_safe	5G NR CBRS / Extended C-Band (n48 / n78)
+p1_nr_cbrs_safe	NR_CBRSS	NR_CBAND	NGRAN	48	-	10	p1_lte_foreign_excl	p1_lte_foreign_excl	5G NR CBRS Fallback (n48)
+
+# Phase 4: Core US LTE
+p1_lte_foreign_excl	LTE_AV	LTE_CORE	EUTRAN	13,14,17,30,5,48	-	18	p1_lte_b2	p1_lte_foreign_safe	AT&T / Verizon LTE (B13/14/17/30/5/48)
+p1_lte_foreign_safe	LTE_AVS	LTE_CORE	EUTRAN	13,14,5,66,2	-	16	p1_lte_tmo_fdd	p1_lte_tmo_fdd	AT&T / Verizon LTE Fallback (B13/14/5/66/2)
+p1_lte_b2	LTE_B2	LTE_CORE	EUTRAN	2	-	12	p1_lte_aws12	p1_lte_aws12	Shared PCS LTE (B2)
+p1_lte_aws12	LTE_AWS12	LTE_CORE	EUTRAN	66,4,12	-	14	p1_lte_tmo_fdd	p1_lte_tmo_fdd	Shared AWS / 700 LTE (B66 / B4 / B12)
+p1_lte_tmo_fdd	LTE_71_25	LTE_CORE	EUTRAN	71,25	-	12	p1_lte_tmo_b41	p1_lte_tmo_b41	T-Mobile FDD LTE (B71 / B25)
+p1_lte_tmo_b41	LTE_B41	LTE_CORE	EUTRAN	41	-	12	p1_lte_us_extra	p1_lte_us_extra	T-Mobile TDD LTE (B41)
+
+# Phase 5: Extended LTE, Unlicensed 5 GHz LTE-LAA & FR2 mmWave
+p1_lte_us_extra	LTE_USX	LAA_MMWAVE	EUTRAN	26,29,7,38	-	11	p1_lte_laa	p1_lte_us_extra_safe	Extended US LTE (B26 / B29 / B7 / B38)
+p1_lte_us_extra_safe	LTE_USXS	LAA_MMWAVE	EUTRAN	26	-	9	p1_lte_laa	p1_lte_laa	Extended US LTE Fallback (B26)
+p1_lte_laa	LTE_LAA	LAA_MMWAVE	EUTRAN	46	-	10	p1_nr_mmwave	p1_nr_mmwave	5 GHz LTE-LAA (B46)
+p1_nr_mmwave	NR_MMW	LAA_MMWAVE	NGRAN	261,260,258	-	15	-	p1_nr_mmwave_safe	5G NR mmWave (n261 / n260 / n258)
+p1_nr_mmwave_safe	NR_MMWS	LAA_MMWAVE	NGRAN	261,260	-	12	-	-	5G NR mmWave Fallback (n261 / n260)

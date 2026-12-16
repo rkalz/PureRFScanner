@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import android.telephony.CellInfo
 import com.example.purerfscanner.BuildConfig
+import com.example.purerfscanner.model.RilPhase
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -20,15 +21,6 @@ enum class ShizukuConnectionState {
     READY
 }
 
-data class PhysicalChannelRecord(
-    val ratLabel: String,
-    val band: Int?,
-    val arfcn: Int?,
-    val pci: Int?,
-    val bandwidthKhz: Int,
-    val statusLabel: String
-)
-
 data class PrivilegedTelemetryBundle(
     val rilCells: List<CellInfo>,
     val operatorsPayload: String,
@@ -41,11 +33,11 @@ data class ShizukuUiSnapshot(
     val rilScanActive: Boolean = false,
     val rilDiscoveredCount: Int = 0,
     val rilPhaseIndex: Int = 0,
-    val rilPhaseTotal: Int = 5,
+    val rilPhaseTotal: Int = RilPhase.TOTAL_COUNT,
     val rilElapsedSeconds: Int = 0,
     val rilActiveStageLabel: String = "",
     val rilDiscoveredPlmns: List<String> = emptyList(),
-    val rilStatusMessage: String = "Start Shizuku via ADB or Wireless Debugging to unlock unified all-carrier + satellite hardware sweeps.",
+    val rilStatusMessage: String = "Start Shizuku to enable hardware RIL band sweeps.",
     val physicalChannels: List<PhysicalChannelRecord> = emptyList(),
     val modemFiDiagnostics: String = ""
 )
@@ -57,11 +49,8 @@ class ShizukuController(context: Context) {
     private val _state = MutableStateFlow(ShizukuUiSnapshot())
     val state: StateFlow<ShizukuUiSnapshot> = _state.asStateFlow()
 
-    @Volatile
-    private var privilegedService: IPrivilegedRfService? = null
-
-    @Volatile
-    private var autoSweepLaunchedForBinding: Boolean = false
+    @Volatile private var privilegedService: IPrivilegedRfService? = null
+    @Volatile private var autoSweepLaunchedForBinding: Boolean = false
 
     var onServiceBoundReady: (() -> Unit)? = null
 
@@ -79,15 +68,15 @@ class ShizukuController(context: Context) {
             privilegedService = svc
             val uid = runCatching { svc?.privilegedUid }.getOrNull()
             val who = when (uid) {
-                0 -> "ROOT (UID 0)"
-                2000 -> "ADB SHELL (UID 2000 • NETWORK_SCAN)"
+                0 -> "UID 0 (root)"
+                2000 -> "UID 2000 (shell)"
                 else -> "UID ${uid ?: "?"}"
             }
             _state.update {
                 it.copy(
                     state = ShizukuConnectionState.READY,
                     privilegedUid = uid,
-                    rilStatusMessage = "Shizuku bound as $who — launching unified all-carrier + satellite sweep..."
+                    rilStatusMessage = "Shizuku ready ($who) · Starting sweep..."
                 )
             }
             if (!autoSweepLaunchedForBinding) {
@@ -115,7 +104,7 @@ class ShizukuController(context: Context) {
                 state = ShizukuConnectionState.NOT_RUNNING,
                 privilegedUid = null,
                 rilScanActive = false,
-                rilStatusMessage = "Shizuku binder disconnected. Re-run Shizuku via ADB or Wireless Debugging."
+                rilStatusMessage = "Shizuku disconnected."
             )
         }
     }
@@ -127,7 +116,7 @@ class ShizukuController(context: Context) {
             _state.update {
                 it.copy(
                     state = ShizukuConnectionState.PERMISSION_REQUIRED,
-                    rilStatusMessage = "Shizuku permission denied. Grant permission in the Shizuku app."
+                    rilStatusMessage = "Shizuku permission denied."
                 )
             }
         }
@@ -164,7 +153,7 @@ class ShizukuController(context: Context) {
             _state.update {
                 it.copy(
                     state = ShizukuConnectionState.PERMISSION_REQUIRED,
-                    rilStatusMessage = "Shizuku is running! Tap 'Authorize Shizuku' to unlock unified All-Carrier + Satellite hardware scanning."
+                    rilStatusMessage = "Shizuku active · Authorize to enable RIL sweeps."
                 )
             }
         } else if (privilegedService == null) {
@@ -191,7 +180,7 @@ class ShizukuController(context: Context) {
         _state.update {
             it.copy(
                 state = ShizukuConnectionState.BINDING_USER_SERVICE,
-                rilStatusMessage = "Spawning Shizuku UID 2000 Unified RIL Scanner daemon..."
+                rilStatusMessage = "Binding Shizuku RIL service..."
             )
         }
         runCatching {
@@ -200,28 +189,25 @@ class ShizukuController(context: Context) {
             _state.update {
                 it.copy(
                     state = ShizukuConnectionState.PERMISSION_REQUIRED,
-                    rilStatusMessage = "Failed to bind Shizuku UserService: ${e.message}"
+                    rilStatusMessage = "Shizuku bind failed: ${e.message}"
                 )
             }
         }
     }
 
-    /**
-     * Launches the unified zero-configuration all-spectrum + satellite sweep (`ratMode = 0` unified DAG).
-     */
     fun startRilAllCarrierSweep(subId: Int, continuous: Boolean = false) {
         val svc = privilegedService ?: run {
             refreshShizukuStatus()
             return
         }
-        val ratMode = if (continuous) 1 else 0
-        val reply = runCatching { svc.startAllCarrierScan(subId, ratMode) }
+        val reply = runCatching { svc.startAllCarrierScan(subId, if (continuous) 1 else 0) }
             .getOrElse { "ERROR: ${it.message}" }
+        val ok = !reply.startsWith("ERROR")
         _state.update {
             it.copy(
-                rilScanActive = !reply.startsWith("ERROR"),
-                rilPhaseIndex = if (!reply.startsWith("ERROR")) 1 else it.rilPhaseIndex,
-                rilActiveStageLabel = if (!reply.startsWith("ERROR")) "All 5G NR + LTE Hardware Bands" else it.rilActiveStageLabel,
+                rilScanActive = ok,
+                rilPhaseIndex = if (ok) 1 else it.rilPhaseIndex,
+                rilActiveStageLabel = if (ok) RilSweepCatalog.entryStage.label else it.rilActiveStageLabel,
                 rilStatusMessage = reply
             )
         }
@@ -244,42 +230,29 @@ class ShizukuController(context: Context) {
         pollPrivilegedTelemetry()
     }
 
-    /**
-     * Called on every 1 Hz tick when Shizuku is READY: parses structured live phase/timer/PLMN
-     * progress telemetry, discovered RIL CellInfo + operator PLMNs, and PhysicalChannelConfig bandwidths.
-     */
     fun pollPrivilegedTelemetry(): PrivilegedTelemetryBundle {
         val svc = privilegedService ?: return PrivilegedTelemetryBundle(emptyList(), "", emptyList())
         return runCatching {
-            val rawStatus = svc.pollScanStatus().orEmpty()
-            // STATE|TOTAL_COUNT|PHASE_NUM|PHASE_TOTAL|ELAPSED_SEC|PLMN_CSV|STAGE_LABEL|HEADLINE_AND_TRACE
-            val parts = rawStatus.split("|", limit = 8)
-            val active = parts.getOrNull(0) == "ACTIVE"
-            val count = parts.getOrNull(1)?.toIntOrNull() ?: 0
-            val phaseIdx = parts.getOrNull(2)?.toIntOrNull() ?: 1
-            val phaseTot = parts.getOrNull(3)?.toIntOrNull() ?: 3
-            val elapsedSec = parts.getOrNull(4)?.toIntOrNull() ?: 0
-            val plmns = parts.getOrNull(5).orEmpty().split(",").map { it.trim() }.filter { it.isNotEmpty() }
-            val stageLbl = parts.getOrNull(6).orEmpty()
-            val msg = parts.getOrNull(7).orEmpty().ifBlank { _state.value.rilStatusMessage }
-
+            val status = RilIpcCodec.decodeScanStatus(
+                raw = svc.pollScanStatus().orEmpty(),
+                fallbackMessage = _state.value.rilStatusMessage
+            )
             val cells = svc.discoveredScanCells.orEmpty()
             val opsPayload = runCatching { svc.discoveredOperatorsPayload.orEmpty() }.getOrDefault("")
-            val physRaw = svc.physicalChannelSummary.orEmpty()
-            val physRecords = parsePhysSummary(physRaw)
+            val physRecords = RilIpcCodec.decodePhysicalChannels(svc.physicalChannelSummary.orEmpty())
             val fiDiag = runCatching { svc.modemAndFiDiagnostics.orEmpty() }.getOrDefault("")
 
             _state.update {
                 it.copy(
                     state = ShizukuConnectionState.READY,
-                    rilScanActive = active,
-                    rilDiscoveredCount = count,
-                    rilPhaseIndex = phaseIdx,
-                    rilPhaseTotal = phaseTot,
-                    rilElapsedSeconds = elapsedSec,
-                    rilActiveStageLabel = stageLbl,
-                    rilDiscoveredPlmns = plmns,
-                    rilStatusMessage = msg,
+                    rilScanActive = status.isActive,
+                    rilDiscoveredCount = status.discoveredCount,
+                    rilPhaseIndex = status.phaseIndex,
+                    rilPhaseTotal = status.phaseTotal,
+                    rilElapsedSeconds = status.elapsedSeconds,
+                    rilActiveStageLabel = status.activeStageLabel,
+                    rilDiscoveredPlmns = status.discoveredPlmns,
+                    rilStatusMessage = status.statusMessage,
                     physicalChannels = physRecords,
                     modemFiDiagnostics = fiDiag
                 )
@@ -287,23 +260,6 @@ class ShizukuController(context: Context) {
             PrivilegedTelemetryBundle(cells, opsPayload, physRecords)
         }.getOrElse {
             PrivilegedTelemetryBundle(emptyList(), "", emptyList())
-        }
-    }
-
-    private fun parsePhysSummary(summary: String): List<PhysicalChannelRecord> {
-        if (summary.isBlank()) return emptyList()
-        return summary.split(";").mapNotNull { item ->
-            val cols = item.split("|")
-            if (cols.size < 6) return@mapNotNull null
-            val bw = cols[4].toIntOrNull() ?: return@mapNotNull null
-            PhysicalChannelRecord(
-                ratLabel = cols[0],
-                band = cols[1].toIntOrNull()?.takeIf { it > 0 },
-                arfcn = cols[2].toIntOrNull()?.takeIf { it > 0 },
-                pci = cols[3].toIntOrNull()?.takeIf { it in 0..1007 },
-                bandwidthKhz = bw,
-                statusLabel = cols[5]
-            )
         }
     }
 

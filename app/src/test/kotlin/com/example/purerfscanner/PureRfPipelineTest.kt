@@ -8,13 +8,27 @@ import com.example.purerfscanner.model.InferenceTier
 import com.example.purerfscanner.model.NetworkSelectionState
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RawCellObservation
+import com.example.purerfscanner.model.RilPhase
 import com.example.purerfscanner.model.ScanModeReadiness
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
+import com.example.purerfscanner.rf.CellInfoMapper
+import com.example.purerfscanner.rf.ObservationFusion
+import com.example.purerfscanner.rf.PlmnRegistry
 import com.example.purerfscanner.rf.PureRfInferenceEngine
 import com.example.purerfscanner.rf.ScanModeEvaluator
+import com.example.purerfscanner.rf.SpectrumMath
+import com.example.purerfscanner.shizuku.ModemDumpsysParser
+import com.example.purerfscanner.shizuku.RilIpcCodec
+import com.example.purerfscanner.shizuku.RilSweepCatalog
+import com.example.purerfscanner.ui.PureRfUiState
+import com.example.purerfscanner.ui.RfReportFormatter
+import com.example.purerfscanner.ui.RoleFilter
+import com.example.purerfscanner.ui.SimFilter
+import com.example.purerfscanner.ui.filterAntennaCells
 import com.example.purerfscanner.ui.groupAndSortAntennae
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -24,6 +38,7 @@ class PureRfPipelineTest {
         slot: Int = 0,
         rat: RatType = RatType.LTE,
         role: ConnectionRole = ConnectionRole.NEIGHBOR,
+        regNetPlmn: String? = null,
         mcc: String? = null,
         mnc: String? = null,
         additionalPlmns: List<String> = emptyList(),
@@ -33,16 +48,17 @@ class PureRfPipelineTest {
         bwKhz: Int? = null,
         dbm: Int? = -88,
         signalLevel: Int = 3,
+        fromRil: Boolean = false,
         isNtn: Boolean = false,
         ntTech: AndroidNtRadioTechnology? = null
     ) = RawCellObservation(
         subscriptionId = slot + 1,
         simSlotIndex = slot,
         simCarrierName = "SIM ${slot + 1}",
-        registeredNetworkPlmn = null,
+        registeredNetworkPlmn = regNetPlmn,
         rat = rat,
-        isRegistered = role != ConnectionRole.NEIGHBOR,
-        connectionRole = role,
+        isRegistered = !fromRil && role.isServing,
+        connectionRole = if (fromRil) ConnectionRole.NEIGHBOR else role,
         mcc = mcc,
         mnc = mnc,
         additionalPlmns = additionalPlmns,
@@ -62,6 +78,7 @@ class PureRfPipelineTest {
         cqi = null,
         timingAdvance = null,
         signalLevel = signalLevel,
+        isFromShizukuRilScan = fromRil,
         isNtnSatellite = isNtn,
         ntRadioTechnology = ntTech
     )
@@ -70,14 +87,12 @@ class PureRfPipelineTest {
     fun tier1_collapsesVirtualMvnoAndLegacyPlmnsStrictlyToPhysicalInfrastructureOwners() {
         val engine = PureRfInferenceEngine()
 
-        // Legacy UScellular PLMN 311-580 -> physical RAN owner T-Mobile (no MVNO/legacy label)
         val legacyUsc = sampleObs(mcc = "311", mnc = "580", arfcn = 2450)
         val outUsc = engine.processScanBatch(listOf(legacyUsc)).single()
         assertEquals(InferenceTier.BROADCAST_PLMN, outUsc.inference.tier)
         assertEquals(CarrierGroup.TMOBILE, outUsc.inference.primaryGroup)
         assertEquals("T-Mobile", outUsc.inference.headlineCarrier)
 
-        // FirstNet 313-100 + AT&T 310-410 twin broadcast on same physical sector -> 1 single AT&T card!
         val attMain = sampleObs(mcc = "310", mnc = "410", operatorAlpha = "Google Fi", arfcn = 5110, pci = 174, dbm = -85)
         val firstNetOverlay = sampleObs(mcc = "313", mnc = "100", operatorAlpha = "FirstNet", arfcn = 5110, pci = 174, dbm = -85)
         val collapsed = engine.processScanBatch(listOf(firstNetOverlay, attMain))
@@ -116,12 +131,10 @@ class PureRfPipelineTest {
         assertEquals(InferenceTier.SPECTRUM_EXCLUSIVE, n70.tier)
         assertEquals(CarrierGroup.SPACEX_STARLINK, n70.primaryGroup)
 
-        // Skylo NB_IOT_NTN L-Band B255 (EARFCN 228841)
         val skyloLBand = engine.inferSingleCell(sampleObs(rat = RatType.LTE, arfcn = 228841))
         assertEquals(InferenceTier.SPECTRUM_EXCLUSIVE, skyloLBand.tier)
         assertEquals(CarrierGroup.SKYLO, skyloLBand.primaryGroup)
 
-        // Globalstar S-Band n53 (NR-ARFCN 497800 -> 2489.0 MHz)
         val globalstarS = engine.inferSingleCell(sampleObs(rat = RatType.NR, arfcn = 497800))
         assertEquals(InferenceTier.SPECTRUM_EXCLUSIVE, globalstarS.tier)
         assertEquals(CarrierGroup.GLOBALSTAR, globalstarS.primaryGroup)
@@ -182,6 +195,14 @@ class PureRfPipelineTest {
         assertEquals("NT_RADIO_TECHNOLOGY_NB_IOT_NTN", batch.first { it.raw.mnc == "98" }.raw.ntRadioTechnology?.constantName)
         assertEquals(CarrierGroup.AST_SPACEMOBILE, batch.first { it.raw.mnc == "57" }.inference.primaryGroup)
         assertEquals(CarrierGroup.ELVEO, batch.first { it.raw.mnc == "590" }.inference.primaryGroup)
+        assertEquals(
+            AndroidNtRadioTechnology.NR_NTN,
+            CellInfoMapper.classifyNtnTechnology(null, null, RatType.NR, 401500, emptyList(), false)
+        )
+        assertEquals(
+            AndroidNtRadioTechnology.NB_IOT_NTN,
+            CellInfoMapper.classifyNtnTechnology(null, null, RatType.LTE, 228841, emptyList(), false)
+        )
     }
 
     @Test
@@ -201,17 +222,12 @@ class PureRfPipelineTest {
         )
         val groups = groupAndSortAntennae(batch)
 
-        // Connected MNO (T-Mobile) first, then Verizon (-70 dBm), then AT&T (-85 dBm)
         assertEquals(listOf(CarrierGroup.TMOBILE, CarrierGroup.VERIZON, CarrierGroup.ATT), groups.map { it.carrierGroup })
         assertTrue(groups[0].isConnected)
         assertFalse(groups[1].isConnected)
-        // Connected MNO header shows connected tower's signal (-94), not stronger neighbor (-79)
         assertEquals(-94, groups[0].headerDbm)
         assertEquals(-70, groups[1].headerDbm)
-
-        // Within T-Mobile: PRIMARY_SERVING (-94) -> SECONDARY_SERVING (-88) -> NEIGHBOR (-79) -> NEIGHBOR (-105)
-        val tmoOrder = groups[0].cells.map { it.raw.pciOrCode }
-        assertEquals(listOf(12, 13, 11, 14), tmoOrder)
+        assertEquals(listOf(12, 13, 11, 14), groups[0].cells.map { it.raw.pciOrCode })
     }
 
     @Test
@@ -232,61 +248,161 @@ class PureRfPipelineTest {
     @Test
     fun uncertainAndUnknownLabels_matchUserFacingNaming() {
         val engine = PureRfInferenceEngine()
-        // Shared B2 without PLMN -> CarrierGroup.MULTIPLE ("Uncertain")
         val sharedB2 = sampleObs(slot = 0, rat = RatType.LTE, arfcn = 900, pci = 333, dbm = -95)
         val res = engine.inferSingleCell(sharedB2)
         assertEquals(CarrierGroup.MULTIPLE, res.primaryGroup)
         assertEquals("Uncertain", res.primaryGroup.displayName)
 
-        // Unmapped PLMN 200-01 -> CarrierGroup.UNKNOWN ("Unknown")
-        val unknownPlmn = com.example.purerfscanner.rf.PlmnRegistry.resolve("200-01")!!
+        val unknownPlmn = PlmnRegistry.resolve("200-01")!!
         assertEquals(CarrierGroup.UNKNOWN, unknownPlmn.group)
         assertEquals("Unknown", unknownPlmn.operatorName)
     }
 
     @Test
     fun carrierRatLabelAndBandTierLabel_matchCarrierSpecAndSpectrumTiers() {
-        assertEquals("5G+", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.ATT, 77, 3760.0))
-        assertEquals("5G+", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.ATT, 260, 39000.0))
-        assertEquals("5G", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.ATT, 5, 880.0))
+        assertEquals("5G+", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.ATT, 77, 3760.0))
+        assertEquals("5G+", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.ATT, 260, 39000.0))
+        assertEquals("5G", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.ATT, 5, 880.0))
 
-        assertEquals("5GUW", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 77, 3730.0))
-        assertEquals("5GUW", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 261, 28000.0))
-        assertEquals("5G", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 5, 880.0))
+        assertEquals("5GUW", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 77, 3730.0))
+        assertEquals("5GUW", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 261, 28000.0))
+        assertEquals("5G", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.VERIZON, 5, 880.0))
 
-        assertEquals("5GUC", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 41, 2540.0))
-        assertEquals("5G", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 71, 632.0))
-        assertEquals("LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 14, 763.0))
-        assertEquals("5GE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 30, 2355.0))
-        assertEquals("LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.TMOBILE, 71, 632.0))
-        assertEquals("LTE", com.example.purerfscanner.rf.SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.VERIZON, 13, 751.0))
+        assertEquals("5GUC", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 41, 2540.0))
+        assertEquals("5G", SpectrumMath.carrierRatLabel(RatType.NR, CarrierGroup.TMOBILE, 71, 632.0))
+        assertEquals("LTE", SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 14, 763.0))
+        assertEquals("5GE", SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, 30, 2355.0))
+        assertEquals("LTE", SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.TMOBILE, 71, 632.0))
+        assertEquals("LTE", SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.VERIZON, 13, 751.0))
 
-        assertEquals("Low", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(71, 632.0))
-        assertEquals("Mid", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(77, 3760.0))
-        assertEquals("Mid", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(2, 1960.0))
-        assertEquals("mmWave", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(261, 28000.0))
-        assertEquals(null, com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(null, null))
+        assertEquals("Low", SpectrumMath.bandTierLabel(71, 632.0))
+        assertEquals("Mid", SpectrumMath.bandTierLabel(77, 3760.0))
+        assertEquals("Mid", SpectrumMath.bandTierLabel(2, 1960.0))
+        assertEquals("mmWave", SpectrumMath.bandTierLabel(261, 28000.0))
+        assertEquals(null, SpectrumMath.bandTierLabel(null, null))
     }
 
     @Test
     fun nrBandNormalization_fixesMislabeledN1AndOverlappingInternationalBands() {
-        // NR-ARFCN 429000 -> 2145.0 MHz (AWS-1): modem often tags as n1; should normalize to n66
-        val awsFromN1 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 429000, listOf(1))!!
+        val awsFromN1 = SpectrumMath.resolve(RatType.NR, 429000, listOf(1))!!
         assertEquals(66, awsFromN1.bandNumber)
         assertEquals("n66", awsFromN1.bandLabel)
 
-        val awsFromN65 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 429000, listOf(65, 66))!!
+        val awsFromN65 = SpectrumMath.resolve(RatType.NR, 429000, listOf(65, 66))!!
         assertEquals(66, awsFromN65.bandNumber)
         assertEquals("n66", awsFromN65.bandLabel)
 
-        // NR-ARFCN 2079167 -> ~28000.08 MHz: n257 -> n261 in US 28 GHz window
-        val mmWaveFromN257 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 2079167, listOf(257))!!
+        val mmWaveFromN257 = SpectrumMath.resolve(RatType.NR, 2079167, listOf(257))!!
         assertEquals(261, mmWaveFromN257.bandNumber)
         assertEquals("n261", mmWaveFromN257.bandLabel)
 
-        // NR-ARFCN 176000 -> 880.0 MHz (850 CLR): n26 -> n5
-        val clrFromN26 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 176000, listOf(26))!!
+        val clrFromN26 = SpectrumMath.resolve(RatType.NR, 176000, listOf(26))!!
         assertEquals(5, clrFromN26.bandNumber)
         assertEquals("n5", clrFromN26.bandLabel)
+    }
+
+    @Test
+    fun observationFusion_supersedesUnlabelledModemCellWithRilPlmnAndKeepsRilAsNeighbor() {
+        val engine = PureRfInferenceEngine()
+        val subs = listOf(
+            SimSubscriptionSnapshot(1, 0, "T-Mobile", "310-260", "310-260", "T-Mobile", "5G NR")
+        )
+        val livePrimary = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING,
+            regNetPlmn = "310-260", mcc = "310", mnc = "260", arfcn = 519000, pci = 509, dbm = -79
+        )
+        val liveUnlabelledN2 = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            regNetPlmn = "310-260", arfcn = 389070, pci = 250, dbm = -92
+        )
+        val liveStaleCachedTmoNeighbor = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            regNetPlmn = "310-260", arfcn = 520000, pci = 310, dbm = -104
+        )
+        val rilDecodedN25 = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            mcc = "310", mnc = "260", arfcn = 389070, pci = 250, dbm = -91, fromRil = true
+        )
+        val rilUncampedSharedAws = sampleObs(
+            slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR,
+            arfcn = 66911, pci = 145, dbm = -95, fromRil = true
+        )
+
+        val fused = ObservationFusion.fuseAndResolve(
+            subscriptions = subs,
+            liveObservations = listOf(livePrimary, liveUnlabelledN2, liveStaleCachedTmoNeighbor),
+            rilObservations = listOf(rilDecodedN25, rilUncampedSharedAws),
+            operatorObservations = emptyList(),
+            physicalChannels = RilIpcCodec.decodePhysicalChannels("NR|41|519000|509|100000|PrimaryServing"),
+            engine = engine,
+            scannedAtEpochMs = 1_700_000_000_000L
+        )
+
+        // Cached non-RIL T-Mobile neighbor (520000) is dropped, while primary + RIL cells remain
+        assertFalse(fused.any { it.raw.arfcn == 520000 })
+        // Duplicate ARFCN 389070 / PCI 250 collapsed into single Tier-1 RIL entry
+        val pcsMatches = fused.filter { it.raw.arfcn == 389070 }
+        assertEquals(1, pcsMatches.size)
+        assertEquals(InferenceTier.BROADCAST_PLMN, pcsMatches.single().inference.tier)
+        assertEquals(ConnectionRole.NEIGHBOR, pcsMatches.single().raw.connectionRole)
+        // RIL shared-spectrum cell is never promoted to SECONDARY_SERVING
+        val rilAws = fused.single { it.raw.arfcn == 66911 }
+        assertEquals(ConnectionRole.NEIGHBOR, rilAws.raw.connectionRole)
+        assertFalse(rilAws.raw.isRegistered)
+        // PhysicalChannelConfig bandwidth enriched onto primary NR cell
+        assertEquals(100000, fused.single { it.raw.arfcn == 519000 }.raw.bandwidthKhz)
+    }
+
+    @Test
+    fun rilSweepCatalogAndIpcCodec_validateAllStagesAndWireRoundTrips() {
+        val stages = RilSweepCatalog.stages
+        assertEquals(25, stages.size)
+        assertEquals(RilPhase.entries.toSet(), stages.values.map { it.phase }.toSet())
+        for (stage in stages.values) {
+            stage.onCompleteId?.let { assertNotNull("Missing onComplete target $it", stages[it]) }
+            stage.onErrorId?.let { assertNotNull("Missing onError target $it", stages[it]) }
+            assertTrue(stage.bands.isNotEmpty())
+        }
+
+        val wire = RilIpcCodec.encodeScanStatus(
+            isActive = true,
+            discoveredCount = 14,
+            phaseIndex = 2,
+            elapsedSeconds = 19,
+            discoveredPlmns = listOf("310-260", "311-480"),
+            stageLabel = "T-Mobile 5G NR | n41",
+            statusMessage = "Phase 2/5 · T-Mobile n41"
+        )
+        val decoded = RilIpcCodec.decodeScanStatus(wire)
+        assertTrue(decoded.isActive)
+        assertEquals(14, decoded.discoveredCount)
+        assertEquals(2, decoded.phaseIndex)
+        assertEquals(5, decoded.phaseTotal)
+        assertEquals(listOf("310-260", "311-480"), decoded.discoveredPlmns)
+        assertEquals("T-Mobile 5G NR / n41", decoded.activeStageLabel)
+
+        val dumpLine = "PhysicalChannelConfig={mConnectionStatus=PrimaryServing,mCellBandwidthDownlinkKhz=100000,mNetworkType=NR,mBand=77,mDownlinkChannelNumber=648672,mPhysicalCellId=318}"
+        val parsedPhys = RilIpcCodec.decodePhysicalChannels(ModemDumpsysParser.parsePhysicalChannelLines(listOf(dumpLine)))
+        assertEquals(1, parsedPhys.size)
+        assertEquals(100000, parsedPhys.single().bandwidthKhz)
+        assertEquals(648672, parsedPhys.single().arfcn)
+    }
+
+    @Test
+    fun filterAndReportFormatter_produceConciseOutput() {
+        val engine = PureRfInferenceEngine()
+        val cells = engine.processScanBatch(
+            listOf(
+                sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000, pci = 509, dbm = -79),
+                sampleObs(slot = 1, rat = RatType.NR, role = ConnectionRole.NEIGHBOR, mcc = "310", mnc = "260", arfcn = 519000, pci = 509, dbm = -81)
+            )
+        )
+        assertEquals(1, filterAntennaCells(cells, deduplicateCrossSimTwins = true).size)
+        assertEquals(1, filterAntennaCells(cells, simFilter = SimFilter.SIM_1).size)
+        assertEquals(1, filterAntennaCells(cells, roleFilter = RoleFilter.SERVING).size)
+
+        val report = RfReportFormatter.format(PureRfUiState(allCells = cells, scanCount = 1), "2.8.0")
+        assertTrue(report.contains("Pure-RF Scanner v2.8.0"))
+        assertFalse(report.contains("DEMO"))
     }
 }
