@@ -189,6 +189,26 @@ class DualSimCellScanner(private val context: Context) {
 
         val servingCount = mapped.count { it.connectionRole != ConnectionRole.NEIGHBOR }
         val dataNetType = runCatching { tm.dataNetworkType }.getOrDefault(0)
+        val serviceStateText = serviceState?.toString()
+        val nrAllowed = com.example.purerfscanner.model.RatType.NR in allowedRats
+        val uliOnly = CellInfoMapper.isNrUliWithoutActiveNr(dataNetType, serviceStateText, mapped, nrAllowed)
+        val finalMapped = if (uliOnly) {
+            val anchorIdx = mapped.indexOfFirst {
+                it.rat == com.example.purerfscanner.model.RatType.LTE &&
+                    it.connectionRole == ConnectionRole.PRIMARY_SERVING
+            }.takeIf { it >= 0 } ?: mapped.indexOfFirst {
+                it.rat == com.example.purerfscanner.model.RatType.LTE && it.isServingOrRegistered
+            }
+            if (anchorIdx >= 0) {
+                mapped.mapIndexed { idx, obs ->
+                    if (idx == anchorIdx) obs.copy(has5gUliWithoutNr = true) else obs
+                }
+            } else {
+                mapped
+            }
+        } else {
+            mapped
+        }
         val snapshot = SimSubscriptionSnapshot(
             subscriptionId = target.subscriptionId,
             simSlotIndex = target.slotIndex,
@@ -196,14 +216,15 @@ class DualSimCellScanner(private val context: Context) {
             simPlmn = simPlmn,
             networkPlmn = netPlmn,
             networkOperatorName = infraName,
-            dataRatLabel = CellInfoMapper.resolveSimDataRatLabel(dataNetType, serviceState?.toString(), mapped),
+            dataRatLabel = CellInfoMapper.resolveSimDataRatLabel(dataNetType, serviceStateText, finalMapped, nrAllowed),
             selectionState = querySelectionState(tm),
             servingCount = servingCount,
-            neighborCount = mapped.size - servingCount,
+            neighborCount = finalMapped.size - servingCount,
             isUsingNonTerrestrialNetwork = modemNtn,
+            has5gUliWithoutNr = uliOnly,
             allowedRats = allowedRats
         )
-        return snapshot to mapped
+        return snapshot to finalMapped
     }
 
     @SuppressLint("MissingPermission")

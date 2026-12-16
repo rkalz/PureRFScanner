@@ -47,10 +47,12 @@ internal object RfReportFormatter {
                 val ntn = if (r.isNtnSatellite) {
                     " | ${r.ntRadioTechnology?.constantName ?: "NT_RADIO_TECHNOLOGY_UNKNOWN"} (${r.ntnSignalStrengthLevel.constantName})"
                 } else ""
+                val uli = if (r.has5gUliWithoutNr) " | 5G ULI (SIB2, no NR)" else ""
+                val ratTag = if (r.has5gUliWithoutNr && r.rat.label == "LTE") "LTE*" else r.rat.label
                 appendLine(
-                    "[SIM ${r.simSlotIndex + 1}] ${r.connectionRole.label} | ${r.rat.label}$band " +
+                    "[SIM ${r.simSlotIndex + 1}] ${r.connectionRole.label} | $ratTag$band " +
                         "($mhz MHz, ch=${r.arfcn ?: "—"}, pci=${r.pciOrCode ?: "—"}) -> " +
-                        "${inf.headlineCarrier} [${inf.tier.shortBadge}] | $sig$sinr$ntn"
+                        "${inf.headlineCarrier} [${inf.tier.shortBadge}] | $sig$sinr$uli$ntn"
                 )
                 appendLine("  ${inf.reasoning}")
             }

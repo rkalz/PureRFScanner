@@ -421,7 +421,7 @@ class PureRfPipelineTest {
     }
 
     @Test
-    fun resolveSimDataRatLabel_distinguishes5gSaNsaAndLte5gUli() {
+    fun resolveSimDataRatLabel_distinguishes5gSaNsaAndLteStarUliInExpandedRows() {
         val ltePrimary = sampleObs(rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 66786)
         val nrSecondary = sampleObs(rat = RatType.NR, role = ConnectionRole.SECONDARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000)
         val nrPrimary = sampleObs(rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000)
@@ -429,8 +429,20 @@ class PureRfPipelineTest {
         // 13 = NETWORK_TYPE_LTE, 20 = NETWORK_TYPE_NR
         assertEquals("5G SA", CellInfoMapper.resolveSimDataRatLabel(20, "nrState=NONE", listOf(nrPrimary)))
         assertEquals("5G NSA", CellInfoMapper.resolveSimDataRatLabel(13, "nrState=CONNECTED", listOf(ltePrimary, nrSecondary)))
-        assertEquals("LTE (5G ULI)", CellInfoMapper.resolveSimDataRatLabel(13, "mNrFrequencyRange=0, nrState=NOT_RESTRICTED", listOf(ltePrimary)))
+        assertEquals("LTE*", CellInfoMapper.resolveSimDataRatLabel(13, "mNrFrequencyRange=0, nrState=NOT_RESTRICTED", listOf(ltePrimary)))
+        assertEquals("LTE", CellInfoMapper.resolveSimDataRatLabel(13, "mNrFrequencyRange=0, nrState=NOT_RESTRICTED", listOf(ltePrimary), nrAllowedByOs = false))
         assertEquals("LTE", CellInfoMapper.resolveSimDataRatLabel(13, "nrState=NONE", listOf(ltePrimary)))
+
+        assertTrue(CellInfoMapper.isNrUliWithoutActiveNr(13, "nrState=NOT_RESTRICTED", listOf(ltePrimary)))
+        assertFalse(CellInfoMapper.isNrUliWithoutActiveNr(13, "nrState=CONNECTED", listOf(ltePrimary, nrSecondary)))
+
+        val engine = PureRfInferenceEngine()
+        val uliCell = engine.processScanBatch(listOf(ltePrimary.copy(has5gUliWithoutNr = true))).single()
+        val plainCell = engine.processScanBatch(listOf(ltePrimary)).single()
+        val uliRows = com.example.purerfscanner.ui.buildTelemetryRows(uliCell)
+        val plainRows = com.example.purerfscanner.ui.buildTelemetryRows(plainCell)
+        assertTrue(uliRows.contains("5G ULI" to "SIB2 Idle (No NR)"))
+        assertFalse(plainRows.any { it.first == "5G ULI" })
     }
 
     @Test

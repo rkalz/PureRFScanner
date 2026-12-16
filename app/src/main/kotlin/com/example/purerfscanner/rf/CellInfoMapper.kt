@@ -82,15 +82,44 @@ object CellInfoMapper {
     }
 
     /**
-     * Resolves a truthful baseband data RAT label (`5G SA`, `5G NSA`, `LTE (5G ULI)`, `LTE`)
+     * True when the SIM is camped purely on LTE (no active NR carrier) while the LTE tower
+     * broadcasts 3GPP `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED` / `RESTRICTED`).
+     */
+    internal fun isNrUliWithoutActiveNr(
+        dataNetworkType: Int,
+        serviceStateText: String?,
+        observations: List<RawCellObservation>,
+        nrAllowedByOs: Boolean = true
+    ): Boolean {
+        if (!nrAllowedByOs) return false
+        if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) return false
+        val serving = observations.filter { it.isServingOrRegistered }
+        val hasAnyNr = serving.any { it.rat == RatType.NR } ||
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR
+        val hasServingLte = serving.any { it.rat == RatType.LTE } ||
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE
+        if (!hasServingLte || hasAnyNr) return false
+
+        val nrConnected = serviceStateText?.contains("nrState=CONNECTED", ignoreCase = true) == true
+        if (nrConnected) return false
+
+        return serviceStateText != null && (
+            serviceStateText.contains("nrState=NOT_RESTRICTED", ignoreCase = true) ||
+                serviceStateText.contains("nrState=RESTRICTED", ignoreCase = true)
+            )
+    }
+
+    /**
+     * Resolves a compact baseband data RAT label (`5G SA`, `5G NSA`, `LTE*`, `LTE`)
      * by combining `TelephonyManager.getDataNetworkType()`, `ServiceState` `nrState`, and live
-     * serving `CellInfo` RATs—exposing when Android's status bar shows `5G` purely from
-     * LTE `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED` / `RESTRICTED`) without an NR carrier.
+     * serving `CellInfo` RATs—marking `LTE*` when Android's status bar shows `5G` purely from
+     * LTE `SIB2` `upperLayerIndication-r15` without an active NR carrier.
      */
     internal fun resolveSimDataRatLabel(
         dataNetworkType: Int,
         serviceStateText: String?,
-        observations: List<RawCellObservation>
+        observations: List<RawCellObservation>,
+        nrAllowedByOs: Boolean = true
     ): String {
         if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) {
             return "Wi-Fi Calling (IWLAN)"
@@ -99,21 +128,19 @@ object CellInfoMapper {
         val hasPrimaryNr = serving.any { it.rat == RatType.NR && it.connectionRole == ConnectionRole.PRIMARY_SERVING }
         val hasAnyNr = serving.any { it.rat == RatType.NR }
         val hasServingLte = serving.any { it.rat == RatType.LTE }
-
         val nrConnected = serviceStateText?.contains("nrState=CONNECTED", ignoreCase = true) == true
-        val nrUliOnly = !nrConnected && serviceStateText != null && (
-            serviceStateText.contains("nrState=NOT_RESTRICTED", ignoreCase = true) ||
-                serviceStateText.contains("nrState=RESTRICTED", ignoreCase = true)
-            )
 
         return when {
             hasPrimaryNr || (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && !hasServingLte) ->
                 "5G SA"
-            (hasServingLte && hasAnyNr) || (hasServingLte && nrConnected) ||
-                (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && hasServingLte) ->
+            nrAllowedByOs && (
+                (hasServingLte && hasAnyNr) ||
+                    (hasServingLte && nrConnected) ||
+                    (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && hasServingLte)
+                ) ->
                 "5G NSA"
-            (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE || hasServingLte) && nrUliOnly ->
-                "LTE (5G ULI)"
+            isNrUliWithoutActiveNr(dataNetworkType, serviceStateText, observations, nrAllowedByOs) ->
+                "LTE*"
             dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE || hasServingLte ->
                 "LTE"
             dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSPAP ||

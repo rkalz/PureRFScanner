@@ -219,14 +219,32 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                         it.subscriptionId == sub.subscriptionId && it.rat in privAllowed
                     }
                     val serving = subObs.count { it.isServingOrRegistered }
+                    val nrStillAllowed = RatType.NR in privAllowed
                     sub.copy(
                         allowedRats = privAllowed,
                         servingCount = serving,
-                        neighborCount = (subObs.size - serving).coerceAtLeast(0)
+                        neighborCount = (subObs.size - serving).coerceAtLeast(0),
+                        has5gUliWithoutNr = sub.has5gUliWithoutNr && nrStillAllowed,
+                        dataRatLabel = if (!nrStillAllowed && sub.dataRatLabel == "LTE*") "LTE" else sub.dataRatLabel
                     )
                 } else {
                     sub
                 }
+            }
+            val nrDisallowedSubs = effectiveSubs
+                .filter { RatType.NR !in it.allowedRats }
+                .map { it.subscriptionId }
+                .toHashSet()
+            val effectiveLiveObs = if (nrDisallowedSubs.isNotEmpty()) {
+                live.observations.map { obs ->
+                    if (obs.has5gUliWithoutNr && obs.subscriptionId in nrDisallowedSubs) {
+                        obs.copy(has5gUliWithoutNr = false)
+                    } else {
+                        obs
+                    }
+                }
+            } else {
+                live.observations
             }
             val effectiveAllowedRats = when {
                 effectiveSubs.isNotEmpty() -> effectiveSubs.flatMap { it.allowedRats }.toSet()
@@ -240,7 +258,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
 
             val resolved = ObservationFusion.fuseAndResolve(
                 subscriptions = effectiveSubs,
-                liveObservations = live.observations,
+                liveObservations = effectiveLiveObs,
                 rilObservations = CellInfoMapper.mapShizukuRilCells(bundle.rilCells, sweepSubId, sweepSlot),
                 operatorObservations = CellInfoMapper.mapDiscoveredOperatorsPayload(bundle.operatorsPayload, sweepSubId, sweepSlot),
                 physicalChannels = bundle.physicalChannels,

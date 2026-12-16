@@ -116,6 +116,7 @@ data class SimSubscriptionSnapshot(
     val servingCount: Int = 0,
     val neighborCount: Int = 0,
     val isUsingNonTerrestrialNetwork: Boolean = false,
+    val has5gUliWithoutNr: Boolean = false,
     val allowedRats: Set<RatType> = RatType.entries.toSet()
 )
 
@@ -149,7 +150,8 @@ data class RawCellObservation(
     val isFromShizukuRilScan: Boolean = false,
     val isNtnSatellite: Boolean = false,
     val serviceStateNtnActive: Boolean = false,
-    val ntRadioTechnology: AndroidNtRadioTechnology? = null
+    val ntRadioTechnology: AndroidNtRadioTechnology? = null,
+    val has5gUliWithoutNr: Boolean = false
 ) {
     val isServingOrRegistered: Boolean
         get() = connectionRole.isServing || isRegistered

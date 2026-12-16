@@ -1,6 +1,11 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.2`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.3`), why each occurred, and how it was resolved.
+
+---
+
+### 0. Compact `LTE*` Badge with Expanded `5G ULI` Telemetry (`v2.8.3`)
+- **Change:** Replaced the wordy `LTE (5G ULI)` label with **`LTE*`** on both the SIM card and the primary serving LTE anchor row whenever `ServiceState` advertises `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED` / `RESTRICTED`) with no active 5G NR carrier, moving the `5G ULI` details (`SIB2 Idle (No NR)` + footnote) into the expanded antenna view.
 
 ---
 

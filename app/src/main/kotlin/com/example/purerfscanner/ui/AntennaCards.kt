@@ -26,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
 import com.example.purerfscanner.rf.SpectrumMath
 
@@ -135,12 +136,17 @@ internal fun AntennaTelemetryRow(
     val isServing = raw.isServingOrRegistered
     val spec = inf.spectrum
     val bandLabel = spec?.bandLabel ?: if (raw.isFromShizukuRilScan) "PLMN" else "—"
-    val ratDisplayLabel = SpectrumMath.carrierRatLabel(
+    val baseRatLabel = SpectrumMath.carrierRatLabel(
         rat = raw.rat,
         carrierGroup = inf.primaryGroup,
         bandNumber = spec?.bandNumber,
         downlinkMhz = spec?.downlinkMhz
     )
+    val ratDisplayLabel = if (raw.has5gUliWithoutNr && raw.rat == RatType.LTE) {
+        "${baseRatLabel}*"
+    } else {
+        baseRatLabel
+    }
     val bandTier = SpectrumMath.bandTierLabel(spec?.bandNumber, spec?.downlinkMhz)
     val bandTierColor = when (bandTier) {
         "Low" -> RfColors.AccentTeal
@@ -272,6 +278,15 @@ internal fun AntennaTelemetryRow(
                 fontSize = 11.sp,
                 lineHeight = 15.sp
             )
+            if (raw.has5gUliWithoutNr) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "* 5G ULI: SIB2 upperLayerIndication active (status-bar 5G icon with no connected NR carrier).",
+                    color = RfColors.AccentSky,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
         }
     }
 }

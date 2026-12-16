@@ -241,7 +241,10 @@ class PureRfInferenceEngine {
                     t.additionalPlmns.mapNotNull { PlmnRegistry.normalize(it) }
             }.distinct()
             val bestPrimary = PlmnRegistry.normalize(best.primaryPlmn)
-            result += best.copy(additionalPlmns = allPlmns.filter { it != bestPrimary })
+            result += best.copy(
+                additionalPlmns = allPlmns.filter { it != bestPrimary },
+                has5gUliWithoutNr = best.has5gUliWithoutNr || twins.any { it.has5gUliWithoutNr }
+            )
         }
         return result
     }

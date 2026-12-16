@@ -55,6 +55,9 @@ internal fun buildTelemetryRows(cell: ResolvedAntennaCell): List<Pair<String, St
     raw.timingAdvance?.let { ta ->
         add("Timing Adv" to "$ta (~${(ta * 78.12).toInt()}m)")
     }
+    if (raw.has5gUliWithoutNr) {
+        add("5G ULI" to "SIB2 Idle (No NR)")
+    }
     if (raw.isNtnSatellite) {
         add("NTN Tech" to (raw.ntRadioTechnology?.constantName ?: "UNKNOWN"))
         add("NTN Signal" to raw.ntnSignalStrengthLevel.constantName)
