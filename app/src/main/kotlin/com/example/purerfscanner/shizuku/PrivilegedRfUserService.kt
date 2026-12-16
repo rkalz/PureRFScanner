@@ -587,7 +587,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             activeScanId = scanId
             appendTrace("Run[${stage.shortTag}](id=$scanId)")
 
-            if (stage.earlyAdvanceAfterSec in 8..45) {
+            if (stage.earlyAdvanceAfterSec in 8..90) {
                 val expectedScanId = scanId
                 callbackHandler.postDelayed({
                     if (sweepGeneration == gen && activeScanId == expectedScanId && activeStageId == stage.id) {
@@ -880,8 +880,8 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 shortLabel = "All EUTRAN Bands (AT&T / VZW / TMO / AST)",
                 label = "All Hardware EUTRAN Bands (incl. B5 AST SCS & B25 Starlink)",
                 specifiers = arrayOf(lteAllHardwareBands),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 22,
+                maxSearchSec = 75,
+                earlyAdvanceAfterSec = 50,
                 onCompleteId = "p1_single_nr_all",
                 onErrorId = "p1_exp_lte_core8"
             ),
@@ -892,8 +892,8 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 shortLabel = "All NGRAN 5G Bands (n5–n77 + NR_NTN)",
                 label = "All Hardware NGRAN 5G Bands (n71 / n5 / n25 / n41 / n66 / n70 / n77)",
                 specifiers = arrayOf(nrAllHardwareBands),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 24,
+                maxSearchSec = 75,
+                earlyAdvanceAfterSec = 55,
                 onCompleteId = "p2_starlink_b25_ch",
                 onErrorId = "p1_exp_nr_core8"
             ),
@@ -905,7 +905,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core EUTRAN Bands (B2/B5/B12/B13/B14/B25/B66/B71)",
                 specifiers = arrayOf(lteCore8),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 35,
                 onCompleteId = "p1_exp_lte_ext6",
                 onErrorId = "p1_exp_nr_core8"
             ),
@@ -917,7 +917,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Capacity & S-Band EUTRAN (B4/B17/B23/B30/B41/B48)",
                 specifiers = arrayOf(lteExt6),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
+                earlyAdvanceAfterSec = 30,
                 onCompleteId = "p1_single_nr_all",
                 onErrorId = "p1_single_nr_all"
             ),
@@ -929,7 +929,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "NGRAN MNO + n70 Bands (n2/n5/n25/n41/n66/n70/n71/n77)",
                 specifiers = arrayOf(nrCoreWithN70),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 20,
+                earlyAdvanceAfterSec = 40,
                 onCompleteId = "p2_starlink_b25_ch",
                 onErrorId = "p1_exp_nr_safe7"
             ),
@@ -941,7 +941,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "NGRAN Terrestrial Core Bands (n2/n5/n25/n41/n66/n71/n77)",
                 specifiers = arrayOf(nrSafeCore7),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 20,
+                earlyAdvanceAfterSec = 40,
                 onCompleteId = "p2_starlink_b25_ch",
                 onErrorId = "p2_starlink_b25_ch"
             ),
