@@ -11,6 +11,16 @@ An air-gapped, zero-network Android RF analyzer (`com.example.purerfscanner`) th
 - **Zero GPS Fix Calls:** `LocationManager` is never queried for coordinates. `ACCESS_FINE_LOCATION` and `READ_PHONE_STATE` are requested solely because Android gates `TelephonyManager` cell and Dual-SIM APIs behind them.
 - **100% On-Device Inference:** All PLMN resolution, spectrum math, and carrier inference run locally without external databases or network lookups.
 
+## How It Works
+
+Pure-RF combines standard Android baseband telemetry with optional privileged RIL hardware sweeps and an offline RF inference pipeline to map physical cellular and satellite infrastructure without touching the network:
+
+1. **Live Baseband Acquisition (`TelephonyManager`):** Queries each active SIM slot (`getAllCellInfo()`, `ServiceState`, and `NetworkSelectionState`) to capture primary and secondary serving cells, raw signal metrics (`RSRP`, `RSRQ`, `SINR`, `RSSI`), and native AOSP NTN state. Live baseband snapshots remain the sole source of truth for active serving connections.
+2. **Optional Shizuku Hardware RIL Sweep (`UID 2000`):** Unprivileged Android APIs hide rival carriers on uncamped bands and often omit `MCC-MNC` on secondary carriers. When Shizuku is running, Pure-RF binds a `UID 2000` (`com.android.shell`) `UserService` that drives `ITelephony.requestNetworkScan` directly over Binder across a 5-phase band DAG (`1 · NTN` → `2 · 5G Sub3` → `3 · 5G C-Bnd` → `4 · LTE` → `5 · LAA/mmW`) while reading `PhysicalChannelConfig` bandwidths and `SatelliteController` telemetry from `dumpsys`. RIL sweep cells are ingested strictly as `NEIGHBOR` observations so uncamped AT&T, Verizon, T-Mobile, CBRS, and NTN towers are decoded without false connected indicators.
+3. **Live + RIL Fusion & Lifecycle Gating:** On `Dispatchers.IO`, the ViewModel merges live serving cells with SIB1-decoded RIL discoveries—letting Tier 1 RIL PLMNs supersede unlabelled modem entries on matching `(SIM, RAT, ARFCN, PCI)` and filtering out cached non-RIL neighbor clutter on connected networks. Active hardware sweeps automatically pause when the app leaves the foreground (`onStop()` / `onCleared()`).
+4. **Spectrum Math & Physical RAN Inference:** Each observation's `ARFCN`/`EARFCN` is mapped to exact frequencies and post-2026 US band/sub-block allocations. Virtual and MVNO broadcasts (e.g., FirstNet, Boost, Google Fi, Visible, ex-Sprint) collapse onto their physical RAN or satellite owner (AT&T, Verizon, T-Mobile, SpaceX Starlink, Skylo, AST SpaceMobile), while unlabelled cells resolve through a 5-tier cascade—from direct SIB1 PLMN and cross-SIM correlation down to spectrum exclusivity, PCI/SSS co-sector heuristics, and primary-network secondary grouping.
+5. **Spectrum Instrument Presentation:** Resolved carriers render in a connected-first collapsible MNO hierarchy below a logarithmic `600 MHz – 39 GHz` spectrum timeline, paired with linear dBm meters, 5-phase sweep telemetry, and plain-text report export.
+
 ## Key Capabilities
 
 - **Dual-SIM Baseband Telemetry (`DualSimCellScanner`):** Reads per-subscription `TelephonyManager` cell snapshots, distinguishes `PRIMARY_SERVING` vs. `SECONDARY_SERVING` vs. `NEIGHBOR` cells, and tracks `ServiceState.isUsingNonTerrestrialNetwork()` and `NetworkSelectionState`.
