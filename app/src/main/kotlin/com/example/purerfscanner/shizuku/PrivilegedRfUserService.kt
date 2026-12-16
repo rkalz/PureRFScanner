@@ -965,16 +965,44 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 onErrorId = "p1_nr_foreign_excl"
             ),
 
-            // PHASE 3: Deep Terrestrial US-Band Sweeps (Extended dwell: 5G NR First -> Non-Camped AT&T & Verizon LTE -> Shared US LTE -> Home Tail)
+            // PHASE 3: Deep Terrestrial US-Band Sweeps (Weighted by spectrum span; zero duplicate band sweeps)
             RilStage(
                 id = "p1_nr_foreign_excl",
-                shortTag = "NR_AV",
+                shortTag = "NR_CBND",
                 phaseNum = 3,
-                shortLabel = "Targeted AT&T / Verizon 5G NR (n77/n5/n2/n66)",
-                label = "Targeted AT&T / Verizon 5G NR Bands (n77 DoD+C-Band / n5 / n2 / n66)",
-                specifiers = arrayOf(nrForeignExcl),
+                shortLabel = "5G NR C-Band / DoD (n77 — 900 MHz span)",
+                label = "5G NR C-Band / DoD Sweep (n77: 3.3–4.2 GHz)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(AccessNetworkConstants.NgranBands.BAND_77),
+                        emptyChannels
+                    )
+                ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 22,
+                earlyAdvanceAfterSec = 18,
+                onCompleteId = "p1_nr_low_mid",
+                onErrorId = "p1_nr_low_mid"
+            ),
+            RilStage(
+                id = "p1_nr_low_mid",
+                shortTag = "NR_AVLM",
+                phaseNum = 3,
+                shortLabel = "AT&T / Verizon 5G NR Low & Mid (n5/n2/n66)",
+                label = "AT&T / Verizon 5G NR Low & Mid Bands (n5 / n2 / n66)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.NgranBands.BAND_5,
+                            AccessNetworkConstants.NgranBands.BAND_2,
+                            AccessNetworkConstants.NgranBands.BAND_66
+                        ),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 14,
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_nr_foreign_safe"
             ),
@@ -982,11 +1010,20 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_nr_foreign_safe",
                 shortTag = "NR_AVS",
                 phaseNum = 3,
-                shortLabel = "Core AT&T / Verizon 5G NR (n77/n5/n66)",
+                shortLabel = "Core AT&T / Verizon 5G NR (n5/n66)",
                 label = "Core AT&T / Verizon 5G NR Fallback Bands",
-                specifiers = arrayOf(nrForeignSafe),
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.NgranBands.BAND_5,
+                            AccessNetworkConstants.NgranBands.BAND_66
+                        ),
+                        emptyChannels
+                    )
+                ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 12,
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_lte_foreign_excl"
             ),
@@ -998,7 +1035,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Targeted AT&T / Verizon Exclusive LTE Bands",
                 specifiers = arrayOf(lteForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_lte_shared_us",
                 onErrorId = "p1_lte_foreign_safe"
             ),
@@ -1010,7 +1047,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core AT&T / Verizon LTE Fallback Bands",
                 specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
+                earlyAdvanceAfterSec = 14,
                 onCompleteId = "p1_nr_tmobile",
                 onErrorId = "p1_nr_tmobile"
             ),
@@ -1022,7 +1059,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
                 specifiers = arrayOf(lteSharedUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 15,
+                earlyAdvanceAfterSec = 14,
                 onCompleteId = "p1_nr_tmobile",
                 onErrorId = "p1_nr_tmobile"
             ),
@@ -1030,35 +1067,11 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_nr_tmobile",
                 shortTag = "NR_TMO",
                 phaseNum = 3,
-                shortLabel = "Targeted T-Mobile 5G NR (n41/n71/n25/n66/n2)",
-                label = "Targeted T-Mobile 5G NR Bands (n41 / n71 / n25 / n66 / n2)",
-                specifiers = arrayOf(
-                    RadioAccessSpecifier(
-                        AccessNetworkConstants.AccessNetworkType.NGRAN,
-                        intArrayOf(
-                            AccessNetworkConstants.NgranBands.BAND_41,
-                            AccessNetworkConstants.NgranBands.BAND_71,
-                            AccessNetworkConstants.NgranBands.BAND_25,
-                            AccessNetworkConstants.NgranBands.BAND_66,
-                            AccessNetworkConstants.NgranBands.BAND_2
-                        ),
-                        emptyChannels
-                    )
-                ),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 22,
-                onCompleteId = "p1_lte_tmobile",
-                onErrorId = "p1_nr_tmobile_safe"
-            ),
-            RilStage(
-                id = "p1_nr_tmobile_safe",
-                shortTag = "NR_TMOS",
-                phaseNum = 3,
-                shortLabel = "Core T-Mobile 5G NR (n41/n71/n25)",
-                label = "Core T-Mobile 5G NR Fallback Bands",
+                shortLabel = "T-Mobile 5G NR (n41/n71/n25)",
+                label = "T-Mobile 5G NR Bands (n41 / n71 / n25)",
                 specifiers = arrayOf(nrHomeUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_lte_tmobile",
                 onErrorId = "p1_lte_tmobile"
             ),
@@ -1066,36 +1079,11 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_lte_tmobile",
                 shortTag = "LTE_TMO",
                 phaseNum = 3,
-                shortLabel = "Targeted T-Mobile LTE (B41/B71/B25/B2/B66/B12)",
-                label = "Targeted T-Mobile LTE Bands",
-                specifiers = arrayOf(
-                    RadioAccessSpecifier(
-                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
-                        intArrayOf(
-                            AccessNetworkConstants.EutranBand.BAND_41,
-                            AccessNetworkConstants.EutranBand.BAND_71,
-                            AccessNetworkConstants.EutranBand.BAND_25,
-                            AccessNetworkConstants.EutranBand.BAND_2,
-                            AccessNetworkConstants.EutranBand.BAND_66,
-                            AccessNetworkConstants.EutranBand.BAND_12
-                        ),
-                        emptyChannels
-                    )
-                ),
-                maxSearchSec = 60,
-                earlyAdvanceAfterSec = 18,
-                onCompleteId = "p1_nr_us_extra",
-                onErrorId = "p1_lte_tmobile_safe"
-            ),
-            RilStage(
-                id = "p1_lte_tmobile_safe",
-                shortTag = "LTE_TMOS",
-                phaseNum = 3,
-                shortLabel = "Core T-Mobile LTE (B41/B71/B25)",
-                label = "Core T-Mobile LTE Fallback Bands",
+                shortLabel = "T-Mobile LTE (B41/B71/B25)",
+                label = "T-Mobile LTE Bands (B41 / B71 / B25)",
                 specifiers = arrayOf(lteHomeUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
+                earlyAdvanceAfterSec = 14,
                 onCompleteId = "p1_nr_us_extra",
                 onErrorId = "p1_nr_us_extra"
             ),
@@ -1103,35 +1091,71 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_nr_us_extra",
                 shortTag = "NR_USX",
                 phaseNum = 3,
-                shortLabel = "Additional US 5G NR (n12/13/14/30/48/26/78/29/53)",
-                label = "Additional US Sub-6 5G NR Bands",
+                shortLabel = "Additional US 5G NR Low/S-Band (n12/13/14/30/26/29/53)",
+                label = "Additional US Low & S-Band 5G NR (n12/13/14/30/26/29/53/254)",
                 specifiers = arrayOf(
                     RadioAccessSpecifier(
                         AccessNetworkConstants.AccessNetworkType.NGRAN,
-                        intArrayOf(12, 13, 14, 30, 48, 26, 78, 29, 53, 254),
+                        intArrayOf(12, 13, 14, 30, 26, 29, 53, 254),
                         emptyChannels
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
-                onCompleteId = "p1_lte_us_extra",
+                earlyAdvanceAfterSec = 12,
+                onCompleteId = "p1_nr_cbrs_ext",
                 onErrorId = "p1_nr_us_extra_safe"
             ),
             RilStage(
                 id = "p1_nr_us_extra_safe",
                 shortTag = "NR_USXS",
                 phaseNum = 3,
-                shortLabel = "Core Extra US 5G NR (n12/n14/n30/n48)",
+                shortLabel = "Core Extra US 5G NR (n12/n14/n30)",
                 label = "Core Extra US 5G NR Fallback Bands",
                 specifiers = arrayOf(
                     RadioAccessSpecifier(
                         AccessNetworkConstants.AccessNetworkType.NGRAN,
-                        intArrayOf(12, 14, 30, 48),
+                        intArrayOf(12, 14, 30),
                         emptyChannels
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 14,
+                earlyAdvanceAfterSec = 10,
+                onCompleteId = "p1_nr_cbrs_ext",
+                onErrorId = "p1_nr_cbrs_ext"
+            ),
+            RilStage(
+                id = "p1_nr_cbrs_ext",
+                shortTag = "NR_CBRS",
+                phaseNum = 3,
+                shortLabel = "5G NR CBRS / Upper C-Band (n48/n78)",
+                label = "5G NR CBRS & Extended C-Band (n48 / n78 — 650 MHz span)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(48, 78),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 12,
+                onCompleteId = "p1_lte_us_extra",
+                onErrorId = "p1_nr_cbrs_safe"
+            ),
+            RilStage(
+                id = "p1_nr_cbrs_safe",
+                shortTag = "NR_CBRSS",
+                phaseNum = 3,
+                shortLabel = "5G NR CBRS Core (n48)",
+                label = "5G NR CBRS Fallback (n48)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(48),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 10,
                 onCompleteId = "p1_lte_us_extra",
                 onErrorId = "p1_lte_us_extra"
             ),
@@ -1139,15 +1163,14 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_lte_us_extra",
                 shortTag = "LTE_USX",
                 phaseNum = 3,
-                shortLabel = "Additional US LTE (B26/B29/B46/B7/B38)",
-                label = "Additional US & Border LTE Bands",
+                shortLabel = "Additional US LTE (B26/B29/B7/B38)",
+                label = "Additional US & Border LTE Bands (B26 / B29 / B7 / B38)",
                 specifiers = arrayOf(
                     RadioAccessSpecifier(
                         AccessNetworkConstants.AccessNetworkType.EUTRAN,
                         intArrayOf(
                             AccessNetworkConstants.EutranBand.BAND_26,
                             29,
-                            AccessNetworkConstants.EutranBand.BAND_46,
                             AccessNetworkConstants.EutranBand.BAND_7,
                             AccessNetworkConstants.EutranBand.BAND_38
                         ),
@@ -1155,28 +1178,43 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 14,
-                onCompleteId = "p1_nr_mmwave",
+                earlyAdvanceAfterSec = 11,
+                onCompleteId = "p1_lte_laa",
                 onErrorId = "p1_lte_us_extra_safe"
             ),
             RilStage(
                 id = "p1_lte_us_extra_safe",
                 shortTag = "LTE_USXS",
                 phaseNum = 3,
-                shortLabel = "Core Extra US LTE (B26/B46)",
-                label = "Core Extra US LTE Fallback Bands",
+                shortLabel = "Core Extra US LTE (B26)",
+                label = "Core Extra US LTE Fallback (B26)",
                 specifiers = arrayOf(
                     RadioAccessSpecifier(
                         AccessNetworkConstants.AccessNetworkType.EUTRAN,
-                        intArrayOf(
-                            AccessNetworkConstants.EutranBand.BAND_26,
-                            AccessNetworkConstants.EutranBand.BAND_46
-                        ),
+                        intArrayOf(AccessNetworkConstants.EutranBand.BAND_26),
                         emptyChannels
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 12,
+                earlyAdvanceAfterSec = 9,
+                onCompleteId = "p1_lte_laa",
+                onErrorId = "p1_lte_laa"
+            ),
+            RilStage(
+                id = "p1_lte_laa",
+                shortTag = "LTE_LAA",
+                phaseNum = 3,
+                shortLabel = "5 GHz LTE-LAA (B46 — 775 MHz span)",
+                label = "Unlicensed 5 GHz LTE-LAA Sweep (B46)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                        intArrayOf(AccessNetworkConstants.EutranBand.BAND_46),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 10,
                 onCompleteId = "p1_nr_mmwave",
                 onErrorId = "p1_nr_mmwave"
             ),
