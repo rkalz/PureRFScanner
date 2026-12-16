@@ -321,7 +321,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
             sb.append("\nUnmasked PLMNs: ").append(plmnBreakdownText())
         }
         if (rilTraceLog.isNotEmpty()) {
-            sb.append("\nRIL Trace: ").append(rilTraceLog.takeLast(8).joinToString(" -> "))
+            sb.append("\nRIL Trace: ").append(rilTraceLog.takeLast(60).joinToString(" -> "))
         }
         return sb.toString().trim()
     }
@@ -1448,7 +1448,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
 
     private fun appendTrace(msg: String) {
         rilTraceLog.add(msg)
-        while (rilTraceLog.size > 18) {
+        while (rilTraceLog.size > 80) {
             rilTraceLog.removeAt(0)
         }
     }
