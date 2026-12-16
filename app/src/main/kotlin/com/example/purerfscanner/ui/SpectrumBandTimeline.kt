@@ -27,8 +27,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -169,17 +167,6 @@ internal fun buildPlottedCellPins(cells: List<ResolvedAntennaCell>): List<Plotte
         )
     }.sortedWith(compareBy<PlottedCellPin> { it.role.sortRank }.thenBy { it.strengthFrac })
 
-internal fun DrawScope.drawDiamond(center: Offset, radiusPx: Float, color: Color) {
-    val path = Path().apply {
-        moveTo(center.x, center.y - radiusPx)
-        lineTo(center.x + radiusPx, center.y)
-        lineTo(center.x, center.y + radiusPx)
-        lineTo(center.x - radiusPx, center.y)
-        close()
-    }
-    drawPath(path = path, color = color)
-}
-
 @Composable
 internal fun SpectrumBandTimeline(
     isSweeping: Boolean,
@@ -303,7 +290,7 @@ internal fun SpectrumBandTimeline(
                 )
                 when (pin.role) {
                     PinRole.PRIMARY_SERVING -> {
-                        // PCell: solid emerald-green circle with dark collar
+                        // PCell: solid green circle with dark collar
                         drawCircle(
                             color = RfColors.BgDeep,
                             radius = 4.7.dp.toPx(),
@@ -316,10 +303,22 @@ internal fun SpectrumBandTimeline(
                         )
                     }
                     PinRole.SECONDARY_SERVING -> {
-                        // SCell (CA / EN-DC / NR-DC): hollow mint-emerald diamond with dark collar
-                        drawDiamond(center = tip, radiusPx = 5.6.dp.toPx(), color = RfColors.BgDeep)
-                        drawDiamond(center = tip, radiusPx = 4.5.dp.toPx(), color = RfColors.AccentScell)
-                        drawDiamond(center = tip, radiusPx = 2.0.dp.toPx(), color = RfColors.BgDeep)
+                        // SCell (CA / EN-DC / NR-DC): hollow green circle with dark collar
+                        drawCircle(
+                            color = RfColors.BgDeep,
+                            radius = 4.9.dp.toPx(),
+                            center = tip
+                        )
+                        drawCircle(
+                            color = RfColors.AccentMint,
+                            radius = 3.8.dp.toPx(),
+                            center = tip
+                        )
+                        drawCircle(
+                            color = RfColors.BgDeep,
+                            radius = 1.9.dp.toPx(),
+                            center = tip
+                        )
                     }
                     PinRole.NEIGHBOR -> {
                         drawCircle(

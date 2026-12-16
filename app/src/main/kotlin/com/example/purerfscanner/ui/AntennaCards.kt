@@ -301,8 +301,16 @@ internal fun ServingCellRoleIcon(
                 center = center
             )
         } else {
-            drawDiamond(center = center, radiusPx = 4.6.dp.toPx(), color = RfColors.AccentScell)
-            drawDiamond(center = center, radiusPx = 2.0.dp.toPx(), color = RfColors.BgElevated)
+            drawCircle(
+                color = RfColors.AccentMint,
+                radius = 4.0.dp.toPx(),
+                center = center
+            )
+            drawCircle(
+                color = RfColors.BgElevated,
+                radius = 2.0.dp.toPx(),
+                center = center
+            )
         }
     }
 }
