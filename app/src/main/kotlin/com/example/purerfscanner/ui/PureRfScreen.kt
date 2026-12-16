@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -17,6 +18,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.purerfscanner.model.CarrierGroup
 import com.example.purerfscanner.model.ConnectionRole
+import com.example.purerfscanner.service.RfSweepForegroundService
 
 @Composable
 fun PureRfScreen(viewModel: PureRfViewModel) {
@@ -35,11 +38,26 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
     var showTechDiagnostics by remember { mutableStateOf(false) }
     var expandedCellKeys by remember { mutableStateOf(setOf<String>()) }
     var expandedMnoGroups by remember { mutableStateOf(setOf<CarrierGroup>()) }
+    var askedNotifPermThisSession by remember { mutableStateOf(false) }
 
     val permLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) {
         viewModel.onPermissionsResult()
+    }
+    val notifPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(state.hasPermissions) {
+        if (state.hasPermissions &&
+            !askedNotifPermThisSession &&
+            Build.VERSION.SDK_INT >= 33 &&
+            !RfSweepForegroundService.canPostNotifications(context)
+        ) {
+            askedNotifPermThisSession = true
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 
     val filteredCells = remember(
@@ -105,13 +123,15 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                 item {
                     PermissionPromptCard(
                         onGrant = {
-                            permLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.ACCESS_FINE_LOCATION,
-                                    Manifest.permission.ACCESS_COARSE_LOCATION,
-                                    Manifest.permission.READ_PHONE_STATE
-                                )
-                            )
+                            val perms = buildList {
+                                add(Manifest.permission.ACCESS_FINE_LOCATION)
+                                add(Manifest.permission.ACCESS_COARSE_LOCATION)
+                                add(Manifest.permission.READ_PHONE_STATE)
+                                if (Build.VERSION.SDK_INT >= 33) {
+                                    add(Manifest.permission.POST_NOTIFICATIONS)
+                                }
+                            }.toTypedArray()
+                            permLauncher.launch(perms)
                         }
                     )
                 }

@@ -96,7 +96,7 @@ internal fun InstrumentTopBar(
                 )
             }
             Text(
-                text = "Zero-Network Baseband & NTN Analyzer",
+                text = "Baseband & NTN Spectrum Analyzer",
                 color = RfColors.TextMuted,
                 fontSize = 11.sp
             )

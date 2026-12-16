@@ -10,7 +10,7 @@ internal object RfReportFormatter {
     fun format(state: PureRfUiState, versionName: String): String = buildString {
         appendLine("=== Pure-RF Scanner v$versionName ===")
         appendLine("Time: ${state.lastScanTimeFormatted} | Sweep #${state.scanCount} | Cached Channels: ${state.cacheEntries.size}")
-        appendLine("Air-Gapped: INTERNET=${state.securityAudit.hasInternetPermission}, GPS=0")
+        appendLine("Permissions Audit: INTERNET=${state.securityAudit.hasInternetPermission}, GPS=0")
         appendLine("Scan Mode: ${state.scanModeAssessment.readiness.badgeText}")
 
         val shiz = state.shizuku

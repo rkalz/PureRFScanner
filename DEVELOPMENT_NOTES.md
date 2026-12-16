@@ -1,10 +1,16 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.3`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.4`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. Compact `LTE*` Badge with Expanded `5G ULI` Telemetry (`v2.8.3`)
+### 0. Manual-Only Background Scan Completion, Local Notifications & Wording Cleanup (`v2.8.4`)
+- **Background Manual Sweeps (`BackgroundScanPolicy`, `RfSweepForegroundService`, `PureRfViewModel`):** Single-shot manual scans (`!continuousScanEnabled`) initiated in the foreground now promote a location-typed Foreground Service during `MainActivity.onPause()`, display a silent live progress notification (`Phase X/5 · <Stage> · Ys left`) with a **Stop** button, automatically tear down the foreground service as soon as Phase 5 finishes, and post a high-priority local completion notification summarizing the discovered towers/operators (opening `singleTop` `MainActivity` directly to the results). **Continuous Mode** (`continuousScanEnabled == true`) is strictly blocked from running in the background and pauses immediately on `onStop()`.
+- **Removed "Air-Gapped" Wording:** Replaced inaccurate "air-gapped" / "zero-network" phrasing across `RfReportFormatter`, `InstrumentTopBar`, `SimStatusCards`, `AndroidManifest.xml`, and `README.md` with accurate "zero-internet / no `INTERNET` permission" terminology (since the handset itself is attached to public cellular networks).
+
+---
+
+### 0a. Compact `LTE*` Badge with Expanded `5G ULI` Telemetry (`v2.8.3`)
 - **Change:** Replaced the wordy `LTE (5G ULI)` label with **`LTE*`** on both the SIM card and the primary serving LTE anchor row whenever `ServiceState` advertises `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED` / `RESTRICTED`) with no active 5G NR carrier, moving the `5G ULI` details (`SIB2 Idle (No NR)` + footnote) into the expanded antenna view.
 
 ---

@@ -53,7 +53,7 @@ internal fun PermissionPromptCard(onGrant: () -> Unit) {
             fontSize = 15.sp
         )
         Text(
-            text = "Location and Phone State permissions are required for Android cell APIs. Pure-RF never queries GPS and has no network access.",
+            text = "Location and Phone State permissions are required for Android cell APIs. Pure-RF never queries GPS and has no internet permission.",
             color = RfColors.TextSecondary,
             fontSize = 12.5.sp,
             lineHeight = 17.sp

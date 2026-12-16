@@ -526,4 +526,60 @@ class PureRfPipelineTest {
         assertEquals(2, fused.size)
         assertTrue(fused.all { it.raw.rat == RatType.LTE })
     }
+
+    @Test
+    fun backgroundScanPolicy_allowsOnlyManualScansNeverContinuousAndRemovesAirGappedCopy() {
+        // Manual foreground-initiated scan with Continuous OFF -> allowed
+        assertTrue(
+            com.example.purerfscanner.service.BackgroundScanPolicy.canContinueInBackground(
+                continuousScanEnabled = false,
+                manualSweepInitiatedInForeground = true,
+                isScanRunningOrBinding = true
+            )
+        )
+        // Continuous mode ON -> NEVER allowed in background, even if initiated in foreground
+        assertFalse(
+            com.example.purerfscanner.service.BackgroundScanPolicy.canContinueInBackground(
+                continuousScanEnabled = true,
+                manualSweepInitiatedInForeground = true,
+                isScanRunningOrBinding = true
+            )
+        )
+        // Not initiated as a foreground manual scan -> NEVER allowed
+        assertFalse(
+            com.example.purerfscanner.service.BackgroundScanPolicy.canContinueInBackground(
+                continuousScanEnabled = false,
+                manualSweepInitiatedInForeground = false,
+                isScanRunningOrBinding = true
+            )
+        )
+
+        val (progTitle, progBody) = com.example.purerfscanner.service.BackgroundScanPolicy.formatProgressNotification(
+            phaseIndex = 3,
+            phaseTotal = 5,
+            stageLabel = "5G NR C-Band / DoD (n77)",
+            stageRemainingSeconds = 14,
+            discoveredCount = 8
+        )
+        assertEquals("Scanning RF Spectrum · Phase 3/5", progTitle)
+        assertEquals("5G NR C-Band / DoD (n77) · 14s left · 8 bands", progBody)
+
+        val engine = PureRfInferenceEngine()
+        val cells = engine.processScanBatch(
+            listOf(
+                sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000, pci = 509),
+                sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR, mcc = "312", mnc = "190", arfcn = 8665, pci = 121, fromRil = true, isNtn = true)
+            )
+        )
+        val (doneTitle, doneBody) = com.example.purerfscanner.service.BackgroundScanPolicy.formatCompletionNotification(
+            cells = cells,
+            elapsedSeconds = 68
+        )
+        assertEquals("RF Scan Complete · 2 bands / towers", doneTitle)
+        assertEquals("T-Mobile, Starlink · 68s", doneBody)
+
+        val report = RfReportFormatter.format(PureRfUiState(allCells = cells, scanCount = 1), "2.8.4")
+        assertFalse(report.contains("Air-Gapped", ignoreCase = true))
+        assertTrue(report.contains("Permissions Audit: INTERNET=false, GPS=0"))
+    }
 }

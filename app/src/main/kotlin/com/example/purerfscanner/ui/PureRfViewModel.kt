@@ -18,6 +18,8 @@ import com.example.purerfscanner.rf.ObservationFusion
 import com.example.purerfscanner.rf.PreferredNetworkFilter
 import com.example.purerfscanner.rf.PureRfInferenceEngine
 import com.example.purerfscanner.rf.ScanModeEvaluator
+import com.example.purerfscanner.service.BackgroundScanPolicy
+import com.example.purerfscanner.service.RfSweepForegroundService
 import com.example.purerfscanner.shizuku.PrivilegedTelemetryBundle
 import com.example.purerfscanner.shizuku.ShizukuConnectionState
 import com.example.purerfscanner.shizuku.ShizukuController
@@ -68,8 +70,9 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         private const val MAX_SINGLE_SWEEP_POLL_TICKS = 260
     }
 
-    private val scanner = DualSimCellScanner(application.applicationContext)
-    val shizukuController = ShizukuController(application.applicationContext)
+    private val appContext = application.applicationContext
+    private val scanner = DualSimCellScanner(appContext)
+    val shizukuController = ShizukuController(appContext)
     private val inferenceEngine = PureRfInferenceEngine()
 
     private val _uiState = MutableStateFlow(
@@ -81,13 +84,20 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<PureRfUiState> = _uiState.asStateFlow()
 
+    private var manualScanJob: Job? = null
     private var sweepMonitorJob: Job? = null
     private var hasTriggeredInitialOpenSweep: Boolean = false
     private var wasSweepPausedByBackground: Boolean = false
 
+    @Volatile private var isAppInForeground: Boolean = false
+    @Volatile private var manualBackgroundEligible: Boolean = false
+
     init {
+        RfSweepForegroundService.onStopRequestedFromNotification = {
+            stopShizukuRilSweep()
+        }
         shizukuController.onServiceBoundReady = {
-            if (scanner.hasRequiredPermissions()) {
+            if (scanner.hasRequiredPermissions() && (isAppInForeground || canRunInBackgroundNow( true))) {
                 startShizukuRilSweepAndMonitor()
             }
         }
@@ -99,6 +109,10 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onAppForeground() {
+        isAppInForeground = true
+        RfSweepForegroundService.stopProgress(appContext)
+        RfSweepForegroundService.dismissCompletionNotification(appContext)
+
         viewModelScope.launch(Dispatchers.IO) {
             shizukuController.refreshShizukuStatus()
         }
@@ -120,10 +134,11 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             !shizukuController.state.value.rilScanActive
         ) {
             wasSweepPausedByBackground = false
+            manualBackgroundEligible = false
             startShizukuRilSweepAndMonitor()
         } else {
             wasSweepPausedByBackground = false
-            if (granted) {
+            if (granted && sweepMonitorJob?.isActive != true && manualScanJob?.isActive != true) {
                 viewModelScope.launch(Dispatchers.IO) {
                     executeLiveSnapshot(blockingModemWait = false)
                 }
@@ -131,11 +146,35 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /**
+     * Invoked from `MainActivity.onPause()` while the process is still in `PROCESS_STATE_TOP`
+     * so Android 14–17 allows promoting the location-typed Foreground Service for active manual scans.
+     * Continuous mode is never promoted to run in the background.
+     */
+    fun onAppPausing() {
+        if (canRunInBackgroundNow()) {
+            publishBackgroundProgressNotification()
+        } else {
+            RfSweepForegroundService.stopProgress(appContext)
+        }
+    }
+
     fun onAppBackground() {
+        isAppInForeground = false
+        if (canRunInBackgroundNow()) {
+            publishBackgroundProgressNotification()
+            return
+        }
+
+        // Continuous mode (or non-manual state) is strictly forbidden in the background
+        manualBackgroundEligible = false
+        RfSweepForegroundService.stopProgress(appContext)
+        manualScanJob?.cancel()
+        manualScanJob = null
         sweepMonitorJob?.cancel()
         sweepMonitorJob = null
         if (shizukuController.state.value.rilScanActive) {
-            wasSweepPausedByBackground = true
+            wasSweepPausedByBackground = _uiState.value.continuousScanEnabled
             viewModelScope.launch(Dispatchers.IO) {
                 shizukuController.stopRilSweep()
                 executeLiveSnapshot(blockingModemWait = false)
@@ -162,14 +201,20 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update { it.copy(hasPermissions = false) }
             return
         }
-        _uiState.update { it.copy(allCells = emptyList()) }
-        viewModelScope.launch(Dispatchers.IO) {
+        manualScanJob?.cancel()
+        sweepMonitorJob?.cancel()
+        manualBackgroundEligible = isAppInForeground && !_uiState.value.continuousScanEnabled
+        _uiState.update { it.copy(isScanning = true, allCells = emptyList()) }
+
+        manualScanJob = viewModelScope.launch(Dispatchers.IO) {
             if (shizukuController.state.value.state == ShizukuConnectionState.READY) {
                 shizukuController.clearDiscoveredRilCells()
             }
             executeLiveSnapshot(blockingModemWait = true)
-            if (shizukuController.state.value.state == ShizukuConnectionState.READY) {
-                startShizukuRilSweepAndMonitor()
+            when (shizukuController.state.value.state) {
+                ShizukuConnectionState.READY -> startShizukuRilSweepAndMonitor()
+                ShizukuConnectionState.BINDING_USER_SERVICE -> Unit
+                else -> onManualSweepFinishedNaturally()
             }
         }
     }
@@ -189,6 +234,9 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 continuous = stateSnap.continuousScanEnabled,
                 allowedRatsHint = allowedHint
             )
+            if (!isAppInForeground && canRunInBackgroundNow()) {
+                publishBackgroundProgressNotification()
+            }
 
             var ticks = 0
             while (isActive && (_uiState.value.continuousScanEnabled || ticks < MAX_SINGLE_SWEEP_POLL_TICKS)) {
@@ -197,9 +245,69 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 executeLiveSnapshot(blockingModemWait = false)
                 if (!shizukuController.state.value.rilScanActive) {
                     executeLiveSnapshot(blockingModemWait = false)
-                    break
+                    onManualSweepFinishedNaturally()
+                    return@launch
+                }
+                if (!isAppInForeground) {
+                    if (canRunInBackgroundNow()) {
+                        publishBackgroundProgressNotification()
+                    } else {
+                        shizukuController.stopRilSweep()
+                        RfSweepForegroundService.stopProgress(appContext)
+                        return@launch
+                    }
                 }
             }
+
+            // Single-sweep safety ceiling reached
+            if (isActive && !_uiState.value.continuousScanEnabled) {
+                shizukuController.stopRilSweep()
+                executeLiveSnapshot(blockingModemWait = false)
+                onManualSweepFinishedNaturally()
+            }
+        }
+    }
+
+    private fun canRunInBackgroundNow(forceRunningOverride: Boolean = false): Boolean {
+        val shiz = shizukuController.state.value
+        val runningOrBinding = forceRunningOverride ||
+            manualScanJob?.isActive == true ||
+            sweepMonitorJob?.isActive == true ||
+            shiz.rilScanActive ||
+            shiz.state == ShizukuConnectionState.BINDING_USER_SERVICE
+        return BackgroundScanPolicy.canContinueInBackground(
+            continuousScanEnabled = _uiState.value.continuousScanEnabled,
+            manualSweepInitiatedInForeground = manualBackgroundEligible,
+            isScanRunningOrBinding = runningOrBinding
+        )
+    }
+
+    private fun publishBackgroundProgressNotification() {
+        val snap = _uiState.value
+        val shiz = snap.shizuku
+        val (title, body) = BackgroundScanPolicy.formatProgressNotification(
+            phaseIndex = shiz.rilPhaseIndex,
+            phaseTotal = shiz.rilPhaseTotal,
+            stageLabel = shiz.rilActiveStageLabel,
+            stageRemainingSeconds = shiz.rilStageRemainingSeconds,
+            discoveredCount = snap.allCells.size.coerceAtLeast(shiz.rilDiscoveredCount)
+        )
+        RfSweepForegroundService.startOrUpdateProgress(appContext, title, body)
+    }
+
+    private fun onManualSweepFinishedNaturally() {
+        val shouldNotify = !isAppInForeground &&
+            manualBackgroundEligible &&
+            !_uiState.value.continuousScanEnabled
+        manualBackgroundEligible = false
+        RfSweepForegroundService.stopProgress(appContext)
+        if (shouldNotify) {
+            val snap = _uiState.value
+            val (title, body) = BackgroundScanPolicy.formatCompletionNotification(
+                cells = snap.allCells,
+                elapsedSeconds = snap.shizuku.rilElapsedSeconds
+            )
+            RfSweepForegroundService.postCompletionNotification(appContext, title, body)
         }
     }
 
@@ -311,6 +419,9 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     fun authorizeShizuku() = shizukuController.requestShizukuPermission()
 
     fun stopShizukuRilSweep() {
+        manualBackgroundEligible = false
+        RfSweepForegroundService.stopProgress(appContext)
+        manualScanJob?.cancel()
         sweepMonitorJob?.cancel()
         viewModelScope.launch(Dispatchers.IO) {
             shizukuController.stopRilSweep()
@@ -331,6 +442,12 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
 
     fun toggleContinuousScan() {
         val next = !_uiState.value.continuousScanEnabled
+        if (next) {
+            manualBackgroundEligible = false
+            RfSweepForegroundService.stopProgress(appContext)
+        } else if (isAppInForeground && shizukuController.state.value.rilScanActive) {
+            manualBackgroundEligible = true
+        }
         _uiState.update { it.copy(continuousScanEnabled = next) }
         if (shizukuController.state.value.state == ShizukuConnectionState.READY &&
             shizukuController.state.value.rilScanActive
@@ -345,6 +462,10 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         RfReportFormatter.format(_uiState.value, BuildConfig.VERSION_NAME)
 
     override fun onCleared() {
+        RfSweepForegroundService.onStopRequestedFromNotification = null
+        manualBackgroundEligible = false
+        RfSweepForegroundService.stopProgress(appContext)
+        manualScanJob?.cancel()
         sweepMonitorJob?.cancel()
         if (shizukuController.state.value.rilScanActive) {
             Thread { runCatching { shizukuController.stopRilSweep() } }.start()

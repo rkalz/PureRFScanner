@@ -28,6 +28,13 @@ class MainActivity : ComponentActivity() {
         viewModel.onAppForeground()
     }
 
+    override fun onPause() {
+        if (!isChangingConfigurations && !isFinishing) {
+            viewModel.onAppPausing()
+        }
+        super.onPause()
+    }
+
     override fun onStop() {
         if (!isChangingConfigurations) {
             viewModel.onAppBackground()
