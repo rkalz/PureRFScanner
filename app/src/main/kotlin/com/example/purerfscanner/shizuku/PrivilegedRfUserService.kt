@@ -1002,7 +1002,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 14,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_nr_foreign_safe"
             ),
@@ -1023,7 +1023,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                     )
                 ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 12,
+                earlyAdvanceAfterSec = 14,
                 onCompleteId = "p1_lte_foreign_excl",
                 onErrorId = "p1_lte_foreign_excl"
             ),
@@ -1035,7 +1035,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Targeted AT&T / Verizon Exclusive LTE Bands",
                 specifiers = arrayOf(lteForeignExcl),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
+                earlyAdvanceAfterSec = 20,
                 onCompleteId = "p1_lte_shared_us",
                 onErrorId = "p1_lte_foreign_safe"
             ),
@@ -1047,7 +1047,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Core AT&T / Verizon LTE Fallback Bands",
                 specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 14,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_nr_tmobile",
                 onErrorId = "p1_nr_tmobile"
             ),
@@ -1059,7 +1059,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "Shared US Capacity LTE Bands (B2 / B66 / B4 / B12)",
                 specifiers = arrayOf(lteSharedUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 14,
+                earlyAdvanceAfterSec = 18,
                 onCompleteId = "p1_nr_tmobile",
                 onErrorId = "p1_nr_tmobile"
             ),
@@ -1071,7 +1071,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 label = "T-Mobile 5G NR Bands (n41 / n71 / n25)",
                 specifiers = arrayOf(nrHomeUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 16,
+                earlyAdvanceAfterSec = 22,
                 onCompleteId = "p1_lte_tmobile",
                 onErrorId = "p1_lte_tmobile"
             ),
@@ -1079,11 +1079,36 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 id = "p1_lte_tmobile",
                 shortTag = "LTE_TMO",
                 phaseNum = 3,
-                shortLabel = "T-Mobile LTE (B41/B71/B25)",
-                label = "T-Mobile LTE Bands (B41 / B71 / B25)",
+                shortLabel = "Targeted T-Mobile & Shared LTE (B41/71/25/2/66/12)",
+                label = "Targeted T-Mobile & Shared LTE Bands",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.EutranBand.BAND_41,
+                            AccessNetworkConstants.EutranBand.BAND_71,
+                            AccessNetworkConstants.EutranBand.BAND_25,
+                            AccessNetworkConstants.EutranBand.BAND_2,
+                            AccessNetworkConstants.EutranBand.BAND_66,
+                            AccessNetworkConstants.EutranBand.BAND_12
+                        ),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 20,
+                onCompleteId = "p1_nr_us_extra",
+                onErrorId = "p1_lte_tmobile_safe"
+            ),
+            RilStage(
+                id = "p1_lte_tmobile_safe",
+                shortTag = "LTE_TMOS",
+                phaseNum = 3,
+                shortLabel = "Core T-Mobile LTE (B41/B71/B25)",
+                label = "Core T-Mobile LTE Fallback Bands",
                 specifiers = arrayOf(lteHomeUs),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 14,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = "p1_nr_us_extra",
                 onErrorId = "p1_nr_us_extra"
             ),
