@@ -209,12 +209,13 @@ class ShizukuController(context: Context) {
     /**
      * Launches the unified zero-configuration all-spectrum + satellite sweep (`ratMode = 0` unified DAG).
      */
-    fun startRilAllCarrierSweep(subId: Int) {
+    fun startRilAllCarrierSweep(subId: Int, continuous: Boolean = false) {
         val svc = privilegedService ?: run {
             refreshShizukuStatus()
             return
         }
-        val reply = runCatching { svc.startAllCarrierScan(subId, 0) }
+        val ratMode = if (continuous) 1 else 0
+        val reply = runCatching { svc.startAllCarrierScan(subId, ratMode) }
             .getOrElse { "ERROR: ${it.message}" }
         _state.update {
             it.copy(

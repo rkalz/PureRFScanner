@@ -135,6 +135,7 @@ data class PureRfUiState(
     val tierFilter: InferenceTier? = null,
     val deduplicateCrossSimTwins: Boolean = false,
     val deduplicateAggregatedSectors: Boolean = true,
+    val continuousScanEnabled: Boolean = false,
     val shizuku: ShizukuUiSnapshot = ShizukuUiSnapshot()
 )
 
@@ -237,11 +238,12 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         sweepMonitorJob = viewModelScope.launch(Dispatchers.IO) {
             val subs = _uiState.value.subscriptions
             val subId = subs.firstOrNull()?.subscriptionId ?: SubscriptionManager.getDefaultSubscriptionId()
-            shizukuController.startRilAllCarrierSweep(subId)
+            val continuous = _uiState.value.continuousScanEnabled
+            shizukuController.startRilAllCarrierSweep(subId, continuous = continuous)
 
-            // Poll RIL progress only while the single hardware sweep is actively running, then stop cleanly.
+            // Poll RIL progress while the hardware sweep is running (indefinitely in continuous mode).
             var ticks = 0
-            while (isActive && ticks < 160) {
+            while (isActive && (_uiState.value.continuousScanEnabled || ticks < 160)) {
                 delay(1500L)
                 ticks++
                 executeLiveSnapshot(blockingModemWait = false)
@@ -427,10 +429,20 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         )
     }
 
+    fun toggleContinuousScan() {
+        val next = !_uiState.value.continuousScanEnabled
+        _uiState.update { it.copy(continuousScanEnabled = next) }
+        if (shizukuController.state.value.state == ShizukuConnectionState.READY &&
+            shizukuController.state.value.rilScanActive
+        ) {
+            startShizukuRilSweepAndMonitor()
+        }
+    }
+
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.4) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.5) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")

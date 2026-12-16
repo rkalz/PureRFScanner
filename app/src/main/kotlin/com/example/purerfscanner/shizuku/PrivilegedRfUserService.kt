@@ -89,6 +89,9 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
     private var scanActive: Boolean = false
 
     @Volatile
+    private var continuousMode: Boolean = false
+
+    @Volatile
     private var sweepGeneration: Int = 0
 
     @Volatile
@@ -169,6 +172,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
     override fun startAllCarrierScan(subId: Int, ratMode: Int): String {
         stopActiveHardwareScanOnly()
         val gen = ++sweepGeneration
+        continuousMode = (ratMode == 1)
         rilTraceLog.clear()
         modemBusyRetryUsedForStage = ""
         syncPlmnFallbackRunning = false
@@ -220,6 +224,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
 
     override fun stopAllCarrierScan() {
         sweepGeneration++
+        continuousMode = false
         if (scanActive && sweepStartedAtMs > 0L) {
             lastCompletedElapsedSec = ((System.currentTimeMillis() - sweepStartedAtMs) / 1000L).toInt().coerceAtLeast(0)
         }
@@ -496,6 +501,19 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
     private fun finishOrRunDeepPlmnFallback(gen: Int, completedCleanly: Boolean, lastErr: String?) {
         if (sweepGeneration != gen) return
         val iTel = obtainITelephony()
+        if (continuousMode && iTel != null) {
+            appendTrace("Loop->P1")
+            scanActive = true
+            activePhaseNum = 1
+            activeStageShortLabel = "Continuous Loop — Restarting Phase 1"
+            statusHeadline = "Continuous Mode: Looping back to Phase 1 (${totalDiscoveredCount()} cells)..."
+            callbackHandler.postDelayed({
+                if (sweepGeneration == gen && continuousMode) {
+                    launchDirectBinderStage(iTel, activeScanSubId, "p1_lte_foreign_excl", gen)
+                }
+            }, 600L)
+            return
+        }
         if (iTel != null && distinctPlmnSet().size < 2 && !syncPlmnFallbackRunning) {
             appendTrace("AutoChain->SyncPLMN(plmns=${distinctPlmnSet().size})")
             launchSyncOperatorPlmnScan(iTel, activeScanSubId, gen)

@@ -148,6 +148,7 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                     onStopSweep = { viewModel.stopShizukuRilSweep() },
                     onClearSweep = { viewModel.clearShizukuRilSweep() },
                     onAuthorize = { viewModel.authorizeShizuku() },
+                    onToggleContinuous = { viewModel.toggleContinuousScan() },
                     onToggleDemo = { viewModel.toggleDemoMode() },
                     onCopyReport = {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -276,6 +277,7 @@ private fun UnifiedScanSection(
     onStopSweep: () -> Unit,
     onClearSweep: () -> Unit,
     onAuthorize: () -> Unit,
+    onToggleContinuous: () -> Unit,
     onToggleDemo: () -> Unit,
     onCopyReport: () -> Unit
 ) {
@@ -372,9 +374,11 @@ private fun UnifiedScanSection(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = if (isActivelySweeping) {
-                        "MNO + NTN SWEEP IN PROGRESS (${formatElapsedMmSs(shiz.rilElapsedSeconds)})"
+                        val prefix = if (state.continuousScanEnabled) "CONTINUOUS MNO + NTN SWEEP" else "MNO + NTN SWEEP IN PROGRESS"
+                        "$prefix (${formatElapsedMmSs(shiz.rilElapsedSeconds)})"
                     } else {
-                        "ON-DEMAND SWEEP • Last scan ${state.lastScanTimeFormatted}"
+                        val mode = if (state.continuousScanEnabled) "CONTINUOUS READY" else "ON-DEMAND SWEEP"
+                        "$mode • Last scan ${state.lastScanTimeFormatted}"
                     },
                     color = if (isActivelySweeping) RfColors.AccentEmerald else RfColors.TextSecondary,
                     fontSize = 11.5.sp,
@@ -535,6 +539,23 @@ private fun UnifiedScanSection(
                 ) {
                     Text("Authorize Shizuku", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
+            }
+
+            OutlinedButton(
+                onClick = onToggleContinuous,
+                border = BorderStroke(
+                    1.dp,
+                    if (state.continuousScanEnabled) RfColors.AccentEmerald else RfColors.BorderSubtle
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(10.dp)
+            ) {
+                Text(
+                    text = if (state.continuousScanEnabled) "Continuous: ON" else "Continuous",
+                    color = if (state.continuousScanEnabled) RfColors.AccentEmerald else RfColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
             }
 
             OutlinedButton(
