@@ -1,6 +1,6 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v2.7.10` – `v2.7.29`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v2.2` – `v2.7.29`), why each occurred, and how it was resolved. *(Note: `v1.0`–`v2.1` and `v2.5.1`–`v2.6.0` precede the earliest retained session transcript and initial Git commit.)*
 
 ---
 
@@ -73,3 +73,20 @@ This document records the major RF, UI, lifecycle, and Shizuku RIL issues identi
 - **Gradle Requires Network Permission Even Offline:** Local Gradle builds fail with `Operation not permitted` when `RequiresNetworkAccess` is `false`, even with `--offline`, because Gradle's daemon/worker processes bind loopback sockets.
 - **macOS Keychain `git push` Error:** Running `git push` from the sandboxed tool environment fails with `osxkeychain` error `-50`; commits are recorded locally and pushed from Terminal (`git push origin main`).
 - **Mobile Network-Prompt Session Drop:** Responding to a `RequiresNetworkAccess: true` permission prompt on mobile closed the remote Mac tool session mid-call (`REMOTE_TOOL_EXECUTION_ERROR`) before it automatically re-established on subsequent turns.
+
+---
+
+### 9. Early Git Era Fixes (`v2.6.1` – `v2.7.14`)
+- **Initial Commit & Hierarchy (`v2.6.1`–`v2.7.1`, `b421314`, `84112af`, `9495584`):** Established the on-demand MNO + NTN scanner and grouped antennae into a two-level collapsible MNO hierarchy sorted connected-first by signal with connected MNO dBm ratings.
+- **Local Mac Build Repos (`7615262`):** Switched `settings.gradle.kts` / `build.gradle.kts` to standard Maven, Google, and Gradle repositories for local Mac builds.
+- **Unified Scan Layout & Timeouts (`v2.7.2`–`v2.7.6`, `3f6d79b`–`6e3d563`):** Unified the scan section, collapsed antennae by default, cleared stale lists on scan, raised Phase 1 timeouts (`50–55s`), added targeted AT&T/Verizon US-band sweeps, added Continuous mode, undid PCI sector dedupe, and fixed the Phase 1 `StepAdv` double-launch race.
+- **Carrier-Specific 5G/LTE Labels (`v2.7.7`–`v2.7.9`, `4d21cfc`–`c92696f`):** Added `5G+` / `5GUW` / `5G UC`, `5GE` / `4G LTE` / `LTE`, Low/Mid/High pills, and standardized spacing.
+- **Matte Graphite Spectrum UI & Continuous In-Place Toggle (`v2.7.10`–`v2.7.14`, `a512587`–`5293082`):** Searched 5G NR before LTE, remade the UI as a matte graphite spectrum instrument (`600 MHz – 39 GHz` timeline + linear dBm meters), fixed Continuous mode resetting to Phase 1 (`setContinuousMode` in-place), ran NTN phases first, and added connected-carrier `getAllCellInfo()` neighbor filtering.
+
+---
+
+### 10. Pre-Git Era Fixes (`v2.2` – `v2.5.0`)
+- **MediaTek RIL Hardening & Strict NTN Badges (`v2.2`, `versionCode 7`):** Added a 5-stage `requestNetworkScan()` fallback cascade with non-null parameters and `ScanCallback.onError(...)` trace logging, hardened Android 17 `dumpsys` regexes (`parsePhysicalChannelsFromDumpsys()`), and locked `STARLINK D2C • NTN` badges strictly to real `isUsingNonTerrestrialNetwork()`, `310-830`, or `n70`/`n255` ARFCNs.
+- **Silent Home-SIM Filter Bypass (`v2.3`, `versionCode 8`):** Self-granted `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`, and `FINE_LOCATION` AppOps to `com.android.shell` (`UID 2000`) to bypass `NetworkScanRequestTracker`'s silent `CALLBACK_RESTRICTED_SCAN_RESULTS` filter; fixed `opPackageName` attribution; added a fast single-RAT 8-band LTE pass.
+- **Direct `ITelephony` / `ISub` Binder IPC (`v2.4`, `versionCode 9`):** Bypassed `ContextImpl` (which leaked `"android"` `UID 1000` and caused `NullScan#1..3` and `ActiveSubs=0`) using direct Binder calls to `phone` and `isub` with `callingPackage = "com.android.shell"`, plus AOSP-style wildcard specifiers and `ITelephony.getCellNetworkScanResults` fallback.
+- **Unified Radar Sweep & ADB Key Fix (`v2.5.0`, `versionCode 10`):** Replaced manual scanner subset chips with a unified 3-phase sweep, added a 60 FPS radar scope + 3-phase progress bar, and fixed the Mac `adbkey` writable-path issue for Wireless Debugging.
