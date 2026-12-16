@@ -608,4 +608,38 @@ object SpectrumMath {
 
     fun formatMhz(mhz: Double?): String =
         if (mhz == null) "—" else String.format(java.util.Locale.US, "%.3f", mhz).trimEnd('0').trimEnd('.')
+
+    fun carrierRatLabel(
+        rat: RatType,
+        carrierGroup: CarrierGroup,
+        bandNumber: Int?,
+        downlinkMhz: Double?
+    ): String {
+        if (rat != RatType.NR) return rat.label
+        val isUpperMidOrHigh = (downlinkMhz != null && downlinkMhz >= 2496.0) ||
+            bandNumber in setOf(41, 48, 77, 78, 257, 258, 260, 261)
+        if (!isUpperMidOrHigh) return "5G"
+        return when (carrierGroup) {
+            CarrierGroup.ATT -> "5G+"
+            CarrierGroup.VERIZON -> "5GUW"
+            CarrierGroup.TMOBILE -> "5G UC"
+            else -> "5G"
+        }
+    }
+
+    fun bandTierLabel(bandNumber: Int?, downlinkMhz: Double?): String? {
+        if (downlinkMhz != null) {
+            return when {
+                downlinkMhz < 1000.0 -> "Low"
+                downlinkMhz < 24000.0 -> "Mid"
+                else -> "High"
+            }
+        }
+        return when (bandNumber) {
+            null -> null
+            5, 12, 13, 14, 17, 26, 28, 29, 71, 850 -> "Low"
+            257, 258, 260, 261 -> "High"
+            else -> "Mid"
+        }
+    }
 }

@@ -1418,6 +1418,22 @@ private fun AntennaTelemetryCard(
     val spec = inf.spectrum
     val bandLabel = spec?.bandLabel
         ?: if (raw.isFromShizukuRilScan) "PLMN" else "—"
+    val ratDisplayLabel = SpectrumMath.carrierRatLabel(
+        rat = raw.rat,
+        carrierGroup = inf.primaryGroup,
+        bandNumber = spec?.bandNumber,
+        downlinkMhz = spec?.downlinkMhz
+    )
+    val bandTier = SpectrumMath.bandTierLabel(
+        bandNumber = spec?.bandNumber,
+        downlinkMhz = spec?.downlinkMhz
+    )
+    val bandTierColor = when (bandTier) {
+        "Low" -> RfColors.AccentTeal
+        "Mid" -> RfColors.AccentCyan
+        "High" -> RfColors.AccentAmber
+        else -> RfColors.TextSecondary
+    }
 
     Column(
         modifier = Modifier
@@ -1452,7 +1468,7 @@ private fun AntennaTelemetryCard(
                     )
                 }
                 Text(
-                    text = raw.rat.label,
+                    text = ratDisplayLabel,
                     color = RfColors.TextPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 14.sp
@@ -1461,6 +1477,12 @@ private fun AntennaTelemetryCard(
                     text = bandLabel,
                     color = carrierColor
                 )
+                if (bandTier != null) {
+                    BadgePill(
+                        text = bandTier,
+                        color = bandTierColor
+                    )
+                }
             }
 
             Row(
