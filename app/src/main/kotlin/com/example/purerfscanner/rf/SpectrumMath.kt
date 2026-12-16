@@ -578,7 +578,21 @@ object SpectrumMath {
     }
 
     private fun inferNrBand(mhz: Double?, reportedBands: List<Int>): Int? {
-        if (reportedBands.isNotEmpty()) return reportedBands.first()
+        if (reportedBands.isNotEmpty()) {
+            val primary = reportedBands.first()
+            if (mhz != null) {
+                if ((primary == 1 || primary == 65) && mhz in 2110.0..2200.0) {
+                    return reportedBands.firstOrNull { it == 66 || it == 256 } ?: 66
+                }
+                if (primary == 257 && mhz in 27500.0..28350.0) {
+                    return reportedBands.firstOrNull { it == 261 } ?: 261
+                }
+                if (primary == 26 && mhz in 869.0..894.0) {
+                    return reportedBands.firstOrNull { it == 5 } ?: 5
+                }
+            }
+            return primary
+        }
         if (mhz == null) return null
         return when {
             mhz in 617.0..652.0 -> 71

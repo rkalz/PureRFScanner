@@ -267,4 +267,26 @@ class PureRfPipelineTest {
         assertEquals("mmWave", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(261, 28000.0))
         assertEquals(null, com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(null, null))
     }
+
+    @Test
+    fun nrBandNormalization_fixesMislabeledN1AndOverlappingInternationalBands() {
+        // NR-ARFCN 429000 -> 2145.0 MHz (AWS-1): modem often tags as n1; should normalize to n66
+        val awsFromN1 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 429000, listOf(1))!!
+        assertEquals(66, awsFromN1.bandNumber)
+        assertEquals("n66", awsFromN1.bandLabel)
+
+        val awsFromN65 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 429000, listOf(65, 66))!!
+        assertEquals(66, awsFromN65.bandNumber)
+        assertEquals("n66", awsFromN65.bandLabel)
+
+        // NR-ARFCN 2079167 -> ~28000.08 MHz: n257 -> n261 in US 28 GHz window
+        val mmWaveFromN257 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 2079167, listOf(257))!!
+        assertEquals(261, mmWaveFromN257.bandNumber)
+        assertEquals("n261", mmWaveFromN257.bandLabel)
+
+        // NR-ARFCN 176000 -> 880.0 MHz (850 CLR): n26 -> n5
+        val clrFromN26 = com.example.purerfscanner.rf.SpectrumMath.resolve(RatType.NR, 176000, listOf(26))!!
+        assertEquals(5, clrFromN26.bandNumber)
+        assertEquals("n5", clrFromN26.bandLabel)
+    }
 }
