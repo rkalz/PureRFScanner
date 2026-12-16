@@ -1292,16 +1292,6 @@ private fun AntennaTelemetryRow(
                 }
                 if (isPrimary) {
                     TagChip(text = "PRIMARY", color = RfColors.AccentMint)
-                } else if (raw.connectionRole == ConnectionRole.SECONDARY_SERVING) {
-                    val secColor = if (
-                        inf.tier == InferenceTier.SHARED_CANDIDATES ||
-                        inf.tier == InferenceTier.UNRESOLVED_RF
-                    ) {
-                        RfColors.AccentAmber
-                    } else {
-                        RfColors.AccentSky
-                    }
-                    TagChip(text = "SECONDARY", color = secColor)
                 }
             }
 
