@@ -615,6 +615,18 @@ object SpectrumMath {
         bandNumber: Int?,
         downlinkMhz: Double?
     ): String {
+        if (rat == RatType.LTE) {
+            return when (carrierGroup) {
+                CarrierGroup.ATT -> {
+                    val isAtt5GeBand = (downlinkMhz != null && downlinkMhz >= 1900.0) ||
+                        bandNumber in setOf(2, 4, 25, 30, 46, 66)
+                    if (isAtt5GeBand) "5GE" else "4G LTE"
+                }
+                CarrierGroup.TMOBILE -> "4G LTE"
+                CarrierGroup.VERIZON -> "LTE"
+                else -> "LTE"
+            }
+        }
         if (rat != RatType.NR) return rat.label
         val isUpperMidOrHigh = (downlinkMhz != null && downlinkMhz >= 2496.0) ||
             bandNumber in setOf(41, 48, 77, 78, 257, 258, 260, 261)
