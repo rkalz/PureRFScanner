@@ -165,6 +165,12 @@ class DualSimCellScanner(private val context: Context) {
             ?: PlmnRegistry.resolve(simPlmn)?.operatorName
             ?: target.idleFallbackLabel
 
+        val allowedRats = PreferredNetworkFilter.queryUnprivilegedAllowedRats(
+            context = context,
+            tm = tm,
+            subId = target.subscriptionId,
+            slotIndex = target.slotIndex
+        )
         val cellInfos = fetchCellsFastOrBlocking(target.subscriptionId, tm, blockingModemWait)
         val hasExplicitPrimary = cellInfos.any {
             it.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING
@@ -179,7 +185,7 @@ class DualSimCellScanner(private val context: Context) {
                 modemNtnFlag = modemNtn,
                 hasExplicitPrimaryOnSim = hasExplicitPrimary
             )
-        }
+        }.filter { it.rat in allowedRats }
 
         val servingCount = mapped.count { it.connectionRole != ConnectionRole.NEIGHBOR }
         val dataNetType = runCatching { tm.dataNetworkType }.getOrDefault(0)
@@ -194,7 +200,8 @@ class DualSimCellScanner(private val context: Context) {
             selectionState = querySelectionState(tm),
             servingCount = servingCount,
             neighborCount = mapped.size - servingCount,
-            isUsingNonTerrestrialNetwork = modemNtn
+            isUsingNonTerrestrialNetwork = modemNtn,
+            allowedRats = allowedRats
         )
         return snapshot to mapped
     }

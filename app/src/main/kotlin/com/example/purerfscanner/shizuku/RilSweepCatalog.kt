@@ -2,13 +2,18 @@ package com.example.purerfscanner.shizuku
 
 import android.telephony.AccessNetworkConstants
 import android.telephony.RadioAccessSpecifier
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RilPhase
+import com.example.purerfscanner.rf.PreferredNetworkFilter
 import com.example.purerfscanner.rf.RfResourceTables
 import com.example.purerfscanner.rf.RfResourceTables.nullIfDash
 
-enum class RilAccessRat(val androidAccessNetworkType: Int) {
-    EUTRAN(AccessNetworkConstants.AccessNetworkType.EUTRAN),
-    NGRAN(AccessNetworkConstants.AccessNetworkType.NGRAN)
+enum class RilAccessRat(
+    val androidAccessNetworkType: Int,
+    val ratType: RatType
+) {
+    EUTRAN(AccessNetworkConstants.AccessNetworkType.EUTRAN, RatType.LTE),
+    NGRAN(AccessNetworkConstants.AccessNetworkType.NGRAN, RatType.NR)
 }
 
 data class RilStage(
@@ -34,7 +39,8 @@ data class RilStage(
 }
 
 /**
- * Loads the 5-phase hardware RIL sweep DAG from `rf/ril_stages.tsv`.
+ * Loads the 5-phase hardware RIL sweep DAG from `rf/ril_stages.tsv` and resolves stage transitions
+ * filtered against the OS-allowed `RatType` set.
  */
 object RilSweepCatalog {
 
@@ -59,4 +65,21 @@ object RilSweepCatalog {
 
     val entryStage: RilStage
         get() = stages.values.first()
+
+    fun firstEnabledStage(allowedRats: Set<RatType> = PreferredNetworkFilter.ALL_RATS): RilStage? =
+        nextEnabledStage(entryStage.id, allowedRats)
+
+    fun nextEnabledStage(
+        startId: String?,
+        allowedRats: Set<RatType> = PreferredNetworkFilter.ALL_RATS
+    ): RilStage? {
+        if (startId.isNullOrEmpty()) return null
+        val visited = HashSet<String>()
+        var curr = stages[startId]
+        while (curr != null && visited.add(curr.id)) {
+            if (curr.accessRat.ratType in allowedRats) return curr
+            curr = curr.onCompleteId?.let(stages::get)
+        }
+        return null
+    }
 }

@@ -7,7 +7,9 @@ import android.content.pm.PackageManager
 import android.os.IBinder
 import android.telephony.CellInfo
 import com.example.purerfscanner.BuildConfig
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RilPhase
+import com.example.purerfscanner.rf.PreferredNetworkFilter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,7 +26,8 @@ enum class ShizukuConnectionState {
 data class PrivilegedTelemetryBundle(
     val rilCells: List<CellInfo>,
     val operatorsPayload: String,
-    val physicalChannels: List<PhysicalChannelRecord>
+    val physicalChannels: List<PhysicalChannelRecord>,
+    val allowedRatsBySub: Map<Int, Set<RatType>> = emptyMap()
 )
 
 data class ShizukuUiSnapshot(
@@ -35,6 +38,8 @@ data class ShizukuUiSnapshot(
     val rilPhaseIndex: Int = 0,
     val rilPhaseTotal: Int = RilPhase.TOTAL_COUNT,
     val rilElapsedSeconds: Int = 0,
+    val rilStageRemainingSeconds: Int = 0,
+    val allowedRatsBySub: Map<Int, Set<RatType>> = emptyMap(),
     val rilActiveStageLabel: String = "",
     val rilDiscoveredPlmns: List<String> = emptyList(),
     val rilStatusMessage: String = "Start Shizuku to enable hardware RIL band sweeps.",
@@ -104,6 +109,7 @@ class ShizukuController(context: Context) {
                 state = ShizukuConnectionState.NOT_RUNNING,
                 privilegedUid = null,
                 rilScanActive = false,
+                rilStageRemainingSeconds = 0,
                 rilStatusMessage = "Shizuku disconnected."
             )
         }
@@ -140,7 +146,8 @@ class ShizukuController(context: Context) {
                 it.copy(
                     state = ShizukuConnectionState.NOT_RUNNING,
                     privilegedUid = null,
-                    rilScanActive = false
+                    rilScanActive = false,
+                    rilStageRemainingSeconds = 0
                 )
             }
             return
@@ -195,21 +202,30 @@ class ShizukuController(context: Context) {
         }
     }
 
-    fun startRilAllCarrierSweep(subId: Int, continuous: Boolean = false) {
+    fun startRilAllCarrierSweep(
+        subId: Int,
+        continuous: Boolean = false,
+        allowedRatsHint: Set<RatType> = PreferredNetworkFilter.ALL_RATS
+    ) {
         val svc = privilegedService ?: run {
             refreshShizukuStatus()
             return
         }
         val reply = runCatching { svc.startAllCarrierScan(subId, if (continuous) 1 else 0) }
             .getOrElse { "ERROR: ${it.message}" }
-        val ok = !reply.startsWith("ERROR")
+        val ok = !reply.startsWith("ERROR") && !reply.startsWith("Skipped")
+        val firstStage = RilSweepCatalog.firstEnabledStage(allowedRatsHint)
         _state.update {
             it.copy(
                 rilScanActive = ok,
-                rilPhaseIndex = if (ok) 1 else it.rilPhaseIndex,
-                rilActiveStageLabel = if (ok) RilSweepCatalog.entryStage.label else it.rilActiveStageLabel,
+                rilPhaseIndex = if (ok) (firstStage?.phase?.number ?: 1) else it.rilPhaseIndex,
+                rilStageRemainingSeconds = if (ok) (firstStage?.dwellSec ?: 0) else 0,
+                rilActiveStageLabel = if (ok) (firstStage?.label ?: "") else it.rilActiveStageLabel,
                 rilStatusMessage = reply
             )
+        }
+        if (ok) {
+            pollPrivilegedTelemetry()
         }
     }
 
@@ -250,6 +266,8 @@ class ShizukuController(context: Context) {
                     rilPhaseIndex = status.phaseIndex,
                     rilPhaseTotal = status.phaseTotal,
                     rilElapsedSeconds = status.elapsedSeconds,
+                    rilStageRemainingSeconds = status.stageRemainingSeconds,
+                    allowedRatsBySub = status.allowedRatsBySub,
                     rilActiveStageLabel = status.activeStageLabel,
                     rilDiscoveredPlmns = status.discoveredPlmns,
                     rilStatusMessage = status.statusMessage,
@@ -257,7 +275,7 @@ class ShizukuController(context: Context) {
                     modemFiDiagnostics = fiDiag
                 )
             }
-            PrivilegedTelemetryBundle(cells, opsPayload, physRecords)
+            PrivilegedTelemetryBundle(cells, opsPayload, physRecords, status.allowedRatsBySub)
         }.getOrElse {
             PrivilegedTelemetryBundle(emptyList(), "", emptyList())
         }

@@ -1,10 +1,19 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.1`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.2`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. Field-Discovered Starlink `312-190` Text-to-911 PLMN, `Starlink` Rename & `5G ULI` Detection (`v2.8.1`)
+### 0a. OS Preferred Network Type RAT Filtering & Per-Band Scan Countdown (`v2.8.2`)
+- **Symptom:** Even when a SIM's Android OS "Preferred network type" was explicitly set to **LTE** (disabling 5G NR), the Shizuku RIL sweep still spent ~35–40s scanning 13 `NGRAN` 5G NR stages across Phases 1–3 and Phase 5, and the scan console did not display how many seconds remained on the active band stage.
+- **Root Cause:** On Android 14–17, `TelephonyManager.getAllowedNetworkTypesForReason(REASON_USER)` requires `READ_PRIVILEGED_PHONE_STATE` and throws `SecurityException` in unprivileged apps while SIM preferences live in `TelephonyDatabase` rather than legacy `Settings.Global`, and `RilSweepCatalog` walked `ril_stages.tsv` unconditionally without checking enabled RATs or publishing per-stage deadlines over `RilIpcCodec`.
+- **Fix:**
+  - Added `PreferredNetworkFilter` (`bitmaskToAllowedRats`, `legacyModeToAllowedRats`, `queryUnprivilegedAllowedRats`) plus `UID 2000` `TelephonyBinderBridge.queryAllowedRatsByActiveSub` (`ITelephony.getAllowedNetworkTypesForReason` for `REASON_USER` & `REASON_CARRIER` with `getAllowedNetworkTypesBitmask`, `getPreferredNetworkType`, and `settings get global` fallbacks), transmitted back over `RilIpcCodec`.
+  - Updated `RilSweepCatalog.firstEnabledStage` / `nextEnabledStage` and `RilSweepRunner` to skip disabled RAT stages and prune disabled RAT cells, updated `DualSimCellScanner` and `ObservationFusion` to filter disabled RAT observations, dimmed skipped phases in `PhaseSegmentBar` and hid disabled RAT filter pills in `FilterBarSection`, and lowered `RIL_POLL_INTERVAL_MS` to `1000L` to drive a live `Xs` countdown `TagChip` directly beside the active band description in `SpectrumSweepConsole`.
+
+---
+
+### 0b. Field-Discovered Starlink `312-190` Text-to-911 PLMN, `Starlink` Rename & `5G ULI` Detection (`v2.8.1`)
 - **Symptom:** A live Shizuku RIL sweep detected both `SpaceX Starlink` (`310-830`, `-119 dBm`) and an `Unknown` LTE B25 cell on the exact same `EARFCN 8665` (`1992.5 MHz` PCS Block G, `PCI 121`, `TAC 55603`, `-119 dBm`) broadcasting SIB1 PLMN `312-190`; the expanded `QUALITY` grid cell truncated `SINR` (`RSRQ -11 dB · SINR 1 ...`); and Android's status bar sometimes displayed `5G` while camped purely on T-Mobile LTE.
 - **Root Cause:** Starlink Direct-to-Cell beams broadcast `312-190` (`T-Mobile TXT911` / off-grid Text-to-911 emergency satellite service, provisioned as `312190=[3]` `EMTC_NTN` in Android carrier config) alongside `310-830` (`T-Satellite`), and `312-190` / `316-100` (`Starlink Mobile, LLC`) were missing from `plmns.tsv`. On terrestrial LTE, T-Mobile LTE anchors broadcast 3GPP `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED`), causing Android's status bar to show `5G` even with zero active NR carrier.
 - **Fix:** Renamed `SpaceX Starlink` (`SPACEX_STARLINK`) to `Starlink` (`STARLINK`), added `312-190` and `316-100` to `Starlink` (plus `316-070` to `AST SpaceMobile`) in `plmns.tsv`, shortened dual-metric `Quality` formatting to `RSRQ -11 · SINR 1 dB`, and upgraded `CellInfoMapper.resolveSimDataRatLabel()` to distinguish `5G SA`, `5G NSA`, `LTE (5G ULI)`, and `LTE` on SIM cards.

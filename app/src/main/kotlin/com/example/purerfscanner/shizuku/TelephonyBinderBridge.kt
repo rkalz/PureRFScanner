@@ -20,7 +20,12 @@ import android.telephony.CellInfoWcdma
 import android.telephony.NetworkScan
 import android.telephony.NetworkScanRequest
 import android.telephony.SubscriptionInfo
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.rf.PlmnRegistry
+import com.example.purerfscanner.rf.PreferredNetworkFilter
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.util.concurrent.TimeUnit
 
 /**
  * Direct Binder IPC bridge to Android's `phone` (`ITelephony`) and `isub` (`ISub`) services
@@ -88,6 +93,94 @@ internal object TelephonyBinderBridge {
             }
             (res as? List<*>)?.filterIsInstance<SubscriptionInfo>().orEmpty()
         }.getOrDefault(emptyList())
+
+    /**
+     * Queries OS-allowed RATs for a SIM subscription using `UID 2000` `ITelephony` privileges
+     * (`getAllowedNetworkTypesForReason` -> `getAllowedNetworkTypesBitmask` -> `getPreferredNetworkType`
+     * -> `settings get global preferred_network_mode`).
+     */
+    fun queryAllowedRatsForSub(iTelephony: Any?, subId: Int, slotIndex: Int = 0): Set<RatType> {
+        if (iTelephony != null && subId > 0) {
+            val userMask = invokeAllowedTypesForReason(iTelephony, subId, PreferredNetworkFilter.REASON_USER)
+            if (userMask != null && userMask > 0L) {
+                val carrierMask = invokeAllowedTypesForReason(iTelephony, subId, PreferredNetworkFilter.REASON_CARRIER)
+                val effective = if (carrierMask != null && carrierMask > 0L) (userMask and carrierMask) else userMask
+                if (effective > 0L) return PreferredNetworkFilter.bitmaskToAllowedRats(effective)
+            }
+
+            val bitmask = runCatching {
+                val m = iTelephony.javaClass.methods.firstOrNull {
+                    it.name == "getAllowedNetworkTypesBitmask" && it.parameterCount == 1
+                }
+                (m?.invoke(iTelephony, subId) as? Number)?.toLong()
+            }.getOrNull()
+            if (bitmask != null && bitmask > 0L) {
+                return PreferredNetworkFilter.bitmaskToAllowedRats(bitmask)
+            }
+
+            val prefMode = runCatching {
+                val m = iTelephony.javaClass.methods.firstOrNull {
+                    it.name == "getPreferredNetworkType" && it.parameterCount == 1
+                }
+                (m?.invoke(iTelephony, subId) as? Number)?.toInt()
+            }.getOrNull()
+            if (prefMode != null && prefMode >= 0) {
+                return PreferredNetworkFilter.legacyModeToAllowedRats(prefMode)
+            }
+        }
+
+        readGlobalSetting("preferred_network_mode$subId")?.let { raw ->
+            PreferredNetworkFilter.parseSettingsGlobalMode(raw, 0)?.let { return it }
+        }
+        readGlobalSetting("preferred_network_mode")?.let { raw ->
+            PreferredNetworkFilter.parseSettingsGlobalMode(raw, slotIndex)?.let { return it }
+        }
+        return PreferredNetworkFilter.ALL_RATS
+    }
+
+    fun queryAllowedRatsByActiveSub(iTelephony: Any?, fallbackSubId: Int): Map<Int, Set<RatType>> {
+        val subs = queryActiveSubscriptions(callerPackageForUid())
+        if (subs.isEmpty()) {
+            return if (fallbackSubId > 0) {
+                mapOf(fallbackSubId to queryAllowedRatsForSub(iTelephony, fallbackSubId, 0))
+            } else {
+                emptyMap()
+            }
+        }
+        return buildMap {
+            for (sub in subs) {
+                val sid = sub.subscriptionId
+                if (sid > 0) {
+                    put(sid, queryAllowedRatsForSub(iTelephony, sid, sub.simSlotIndex.coerceAtLeast(0)))
+                }
+            }
+            if (fallbackSubId > 0 && fallbackSubId !in this) {
+                put(fallbackSubId, queryAllowedRatsForSub(iTelephony, fallbackSubId, 0))
+            }
+        }
+    }
+
+    private fun invokeAllowedTypesForReason(iTelephony: Any, subId: Int, reason: Int): Long? =
+        runCatching<Long?> {
+            val pkg = callerPackageForUid()
+            for (m in iTelephony.javaClass.methods.filter { it.name == "getAllowedNetworkTypesForReason" }) {
+                val res = when (m.parameterCount) {
+                    2 -> m.invoke(iTelephony, subId, reason)
+                    3 -> m.invoke(iTelephony, subId, reason, pkg)
+                    4 -> m.invoke(iTelephony, subId, reason, pkg, null)
+                    else -> null
+                }
+                if (res is Number) return@runCatching res.toLong()
+            }
+            null
+        }.getOrNull()
+
+    private fun readGlobalSetting(key: String): String? = runCatching {
+        val proc = Runtime.getRuntime().exec(arrayOf("/system/bin/settings", "get", "global", key))
+        val out = BufferedReader(InputStreamReader(proc.inputStream)).use { it.readLine()?.trim() }
+        proc.waitFor(800, TimeUnit.MILLISECONDS)
+        out?.takeIf { it.isNotEmpty() && it != "null" }
+    }.getOrNull()
 
     fun queryCarrierSatellitePlmns(iTelephony: Any?, subId: Int): List<String> =
         runCatching<List<String>> {

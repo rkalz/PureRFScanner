@@ -34,11 +34,32 @@ object ObservationFusion {
         operatorObservations: List<RawCellObservation>,
         physicalChannels: List<PhysicalChannelRecord>,
         engine: PureRfInferenceEngine,
-        scannedAtEpochMs: Long
+        scannedAtEpochMs: Long,
+        allowedRatsBySub: Map<Int, Set<RatType>> = emptyMap()
     ): List<ResolvedAntennaCell> {
-        val connectedGroups = detectConnectedGroups(subscriptions, liveObservations)
+        val subAllowedBySubId = subscriptions.associate { it.subscriptionId to it.allowedRats }
+        val subAllowedBySlot = subscriptions.associate { it.simSlotIndex to it.allowedRats }
+        val unionAllowed = (allowedRatsBySub.values + subscriptions.map { it.allowedRats })
+            .flatten()
+            .toSet()
+            .ifEmpty { PreferredNetworkFilter.ALL_RATS }
 
-        val filteredLive = liveObservations.filter { obs ->
+        fun allowedFor(obs: RawCellObservation): Set<RatType> =
+            allowedRatsBySub[obs.subscriptionId]
+                ?: subAllowedBySubId[obs.subscriptionId]
+                ?: subAllowedBySlot[obs.simSlotIndex]
+                ?: unionAllowed
+
+        val ratFilteredLive = liveObservations.filter { it.rat in allowedFor(it) }
+        val ratFilteredRil = rilObservations.filter { it.rat in allowedFor(it) }
+        val ratFilteredOps = operatorObservations.filter { op ->
+            val allowed = allowedFor(op)
+            op.rat in allowed || (RatType.NR in allowed && op.rat == RatType.LTE)
+        }
+
+        val connectedGroups = detectConnectedGroups(subscriptions, ratFilteredLive)
+
+        val filteredLive = ratFilteredLive.filter { obs ->
             obs.isServingOrRegistered || inferRawGroup(obs) !in connectedGroups
         }
 
@@ -53,7 +74,7 @@ object ObservationFusion {
 
         val seenRilExact = HashSet<PlmnSimSectorKey>()
         val seenRilPartial = HashSet<PartialRilKey>()
-        val uniqueRil = rilObservations.filter { ril ->
+        val uniqueRil = ratFilteredRil.filter { ril ->
             val key = ril.simSectorKey
             if (key == null) {
                 seenRilPartial.add(PartialRilKey(ril.rat, ril.arfcn, ril.pciOrCode, ril.primaryPlmn, ril.cellIdentityLong))
@@ -80,7 +101,7 @@ object ObservationFusion {
         val representedPlmns = (dedupedLive + uniqueRil)
             .mapNotNull { it.primaryPlmn }
             .toHashSet()
-        val uniqueOperators = operatorObservations.filter { op ->
+        val uniqueOperators = ratFilteredOps.filter { op ->
             val plmn = op.primaryPlmn
             plmn != null && plmn !in representedPlmns
         }

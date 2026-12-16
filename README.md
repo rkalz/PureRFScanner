@@ -2,7 +2,7 @@
 
 An air-gapped, zero-network Android RF analyzer (`com.example.purerfscanner`) that maps physical cellular infrastructure (AT&T, Verizon, T-Mobile) and 3GPP Non-Terrestrial Network (NTN) satellite bands directly from baseband telemetry and optional Shizuku `UID 2000` RIL hardware sweeps.
 
-**Current Version:** `2.8.1` (`versionCode = 45`)  
+**Current Version:** `2.8.2` (`versionCode = 46`)  
 **Targets:** `minSdk = 30` (Android 11) · `compileSdk = 35` · `targetSdk = 35`
 
 ## Privacy & Security Architecture
@@ -13,11 +13,11 @@ An air-gapped, zero-network Android RF analyzer (`com.example.purerfscanner`) th
 
 ## How It Works
 
-1. **Live Baseband Acquisition (`DualSimCellScanner`, `CellInfoMapper`):** Queries each active SIM slot (`getAllCellInfo()`, `ServiceState`, `NetworkSelectionState`) to capture primary and secondary serving cells, signal metrics (`RSRP`, `RSRQ`, `SINR`, `RSSI`), and native AOSP NTN state.
-2. **Optional Shizuku Hardware RIL Sweep (`PrivilegedRfUserService`, `RilSweepRunner`, `RilSweepCatalog`):** Binds a `UID 2000` (`com.android.shell`) `UserService` driving `ITelephony.requestNetworkScan` across a declarative 5-phase band DAG (`1 · NTN` → `2 · 5G Sub3` → `3 · 5G C-Bnd` → `4 · LTE` → `5 · LAA/mmW`) while parsing `PhysicalChannelConfig` bandwidths and `SatelliteController` telemetry via `ModemDumpsysParser`. RIL sweep observations stay `NEIGHBOR` so only live serving cells render connected borders.
-3. **Live + RIL Fusion (`ObservationFusion`):** Merges live serving cells with SIB1-decoded RIL discoveries on `Dispatchers.IO`, letting Tier-1 RIL PLMNs supersede unlabelled modem entries on matching `(SIM, RAT, ARFCN, PCI)` and filtering stale non-RIL neighbor clutter on connected carriers. Active sweeps pause automatically on `onStop()` / `onCleared()`.
+1. **Live Baseband Acquisition & OS RAT Filtering (`DualSimCellScanner`, `PreferredNetworkFilter`, `CellInfoMapper`):** Queries each active SIM slot (`getAllCellInfo()`, `ServiceState`, `NetworkSelectionState`, and OS `Preferred network type` bitmasks) to capture primary and secondary serving cells, signal metrics (`RSRP`, `RSRQ`, `SINR`, `RSSI`), native AOSP NTN state, and enabled RATs.
+2. **Optional Shizuku Hardware RIL Sweep (`PrivilegedRfUserService`, `RilSweepRunner`, `RilSweepCatalog`):** Binds a `UID 2000` (`com.android.shell`) `UserService` driving `ITelephony.requestNetworkScan` across a declarative 5-phase band DAG (`1 · NTN` → `2 · 5G Sub3` → `3 · 5G C-Bnd` → `4 · LTE` → `5 · LAA/mmW`), automatically skipping stages disabled by the OS Preferred Network Type (e.g., skipping all `NGRAN` 5G stages when set to LTE) and reporting a live per-band countdown timer alongside `PhysicalChannelConfig` bandwidths and `SatelliteController` telemetry.
+3. **Live + RIL Fusion (`ObservationFusion`):** Merges live serving cells with SIB1-decoded RIL discoveries on `Dispatchers.IO`, filtering out disabled RATs, letting Tier-1 RIL PLMNs supersede unlabelled modem entries on matching `(SIM, RAT, ARFCN, PCI)`, and pruning stale non-RIL neighbor clutter on connected carriers. Active sweeps pause automatically on `onStop()` / `onCleared()`.
 4. **Table-Driven Spectrum Math & 5-Tier RAN Inference (`SpectrumMath`, `SpectrumCatalog`, `PlmnRegistry`, `PureRfInferenceEngine`, `RfHeuristics`):** Maps channels and PLMNs using declarative tables under `app/src/main/resources/rf/`, collapses MVNO/overlay broadcasts (FirstNet, Boost, Google Fi, Visible, ex-Sprint) onto physical RAN owners, and resolves unlabelled cells via SIB1, cross-SIM cache, exclusive spectrum rules, co-sector/SSS/sub-block RF heuristics, and primary-network secondary grouping.
-5. **Spectrum Instrument UI (`PureRfScreen` & sections):** Logarithmic `600 MHz – 39 GHz` spectrum timeline, 5-phase progress bar, Dual-SIM readiness cards, collapsible MNO hierarchy, and plain-text report export (`RfReportFormatter`).
+5. **Spectrum Instrument UI (`PureRfScreen` & sections):** Logarithmic `600 MHz – 39 GHz` spectrum timeline, 5-phase progress bar with per-band countdown badge, Dual-SIM readiness cards, collapsible MNO hierarchy, and plain-text report export (`RfReportFormatter`).
 
 ## Project Structure
 
@@ -40,6 +40,7 @@ app/src/main/
     │   ├── PlmnRegistry.kt           # Table-driven physical RAN & NTN PLMN resolver
     │   ├── SpectrumCatalog.kt        # Lazy 3GPP band & US spectrum TSV loaders
     │   ├── SpectrumMath.kt           # ARFCN/EARFCN & US sub-block math engine
+    │   ├── PreferredNetworkFilter.kt # OS Preferred Network Type bitmask -> allowed RatType filter
     │   ├── PureRfInferenceEngine.kt  # Stateful cache, twin collapse & 5-tier pipeline
     │   ├── RfHeuristics.kt           # Tier-4 co-sector/SSS/sub-block heuristics
     │   ├── CellInfoMapper.kt         # CellInfo sanitizer, NTN classifier & BW enricher

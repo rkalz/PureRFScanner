@@ -183,9 +183,11 @@ internal fun PhaseSegmentBar(
     label: String,
     active: Boolean,
     done: Boolean,
+    skipped: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val barColor = when {
+        skipped -> RfColors.BorderHairline.copy(alpha = 0.45f)
         active -> RfColors.AccentMint
         done -> RfColors.AccentSky
         else -> RfColors.BorderHairline
@@ -204,6 +206,7 @@ internal fun PhaseSegmentBar(
         Text(
             text = label,
             color = when {
+                skipped -> RfColors.TextMuted.copy(alpha = 0.45f)
                 active -> RfColors.AccentMint
                 done -> RfColors.TextSecondary
                 else -> RfColors.TextMuted

@@ -115,7 +115,8 @@ data class SimSubscriptionSnapshot(
     val selectionState: NetworkSelectionState = NetworkSelectionState.UNKNOWN,
     val servingCount: Int = 0,
     val neighborCount: Int = 0,
-    val isUsingNonTerrestrialNetwork: Boolean = false
+    val isUsingNonTerrestrialNetwork: Boolean = false,
+    val allowedRats: Set<RatType> = RatType.entries.toSet()
 )
 
 data class RawCellObservation(

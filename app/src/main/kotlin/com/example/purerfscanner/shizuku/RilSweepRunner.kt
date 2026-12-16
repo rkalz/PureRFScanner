@@ -7,7 +7,9 @@ import android.os.Messenger
 import android.telephony.CellInfo
 import android.telephony.NetworkScan
 import android.telephony.NetworkScanRequest
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RilPhase
+import com.example.purerfscanner.rf.PreferredNetworkFilter
 import com.example.purerfscanner.shizuku.TelephonyBinderBridge.INVALID_SCAN_ID
 import java.lang.reflect.InvocationTargetException
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +18,7 @@ import java.util.concurrent.Executors
 
 /**
  * Stateful 5-phase `ITelephony.requestNetworkScan` DAG execution engine running on a dedicated `HandlerThread`.
+ * Automatically skips stages whose RAT is disabled by the OS Preferred Network Type and tracks per-stage countdown deadlines.
  */
 internal class RilSweepRunner {
 
@@ -25,6 +28,7 @@ internal class RilSweepRunner {
         private const val CALLBACK_SCAN_COMPLETE = 3
         private const val CALLBACK_RESTRICTED_SCAN_RESULTS = 4
         private const val MAX_TRACE_ENTRIES = 80
+        private const val BUSY_MODEM_RETRY_DELAY_MS = 3500L
     }
 
     private val bgExecutor = Executors.newSingleThreadExecutor()
@@ -40,7 +44,11 @@ internal class RilSweepRunner {
 
     @Volatile private var activeStageId: String = ""
     @Volatile private var activeStageStartedAtMs: Long = 0L
+    @Volatile private var activeStageDeadlineMs: Long = 0L
     @Volatile private var activeStageCallbacksReceived: Int = 0
+    @Volatile private var activeAllowedRats: Set<RatType> = PreferredNetworkFilter.ALL_RATS
+    @Volatile private var cachedAllowedRatsBySub: Map<Int, Set<RatType>> = emptyMap()
+    @Volatile private var lastAllowedRatsRefreshMs: Long = 0L
     @Volatile private var scanActive: Boolean = false
     @Volatile private var continuousMode: Boolean = false
     @Volatile private var sweepGeneration: Int = 0
@@ -78,16 +86,34 @@ internal class RilSweepRunner {
         val resolvedSubId = TelephonyBinderBridge.resolveValidSubId(subId)
         activeScanSubId = resolvedSubId
 
-        val entry = RilSweepCatalog.entryStage
+        val bySub = TelephonyBinderBridge.queryAllowedRatsByActiveSub(iTelephony, resolvedSubId)
+        cachedAllowedRatsBySub = bySub
+        lastAllowedRatsRefreshMs = System.currentTimeMillis()
+        val allowedRats = bySub[resolvedSubId] ?: PreferredNetworkFilter.ALL_RATS
+        activeAllowedRats = allowedRats
+
+        // Drop any cached RIL cells from RATs now disabled by the OS Preferred Network Type
+        pruneDisabledRatCells(allowedRats)
+
+        val entry = RilSweepCatalog.firstEnabledStage(allowedRats)
+        if (entry == null) {
+            activeStageDeadlineMs = 0L
+            activeStageLabel = "LTE & 5G Disabled by OS"
+            statusHeadline = "Skipped RIL sweep · LTE & 5G disabled in SIM settings"
+            appendTrace("SkipAll(rats=$allowedRats)")
+            return statusHeadline
+        }
+
         scanActive = true
         activePhaseNum = entry.phase.number
         activeStageLabel = entry.label
-        statusHeadline = "Starting 5-phase MNO + NTN sweep..."
+        activeStageDeadlineMs = System.currentTimeMillis() + entry.dwellSec * 1000L
+        statusHeadline = "Starting RIL sweep..."
 
         callbackHandler.post {
             if (sweepGeneration != gen) return@post
             ensureShellLocationGrants()
-            appendTrace("Start(sub=$resolvedSubId,$shellPermDiag)")
+            appendTrace("Start(sub=$resolvedSubId,rats=${allowedRats.joinToString("+") { it.name }},$shellPermDiag)")
             launchStage(iTelephony, resolvedSubId, entry.id, gen)
         }
         return "Sweep started"
@@ -114,14 +140,25 @@ internal class RilSweepRunner {
         if (!scanActive && !syncPlmnFallbackRunning) {
             lastCompletedElapsedSec = 0
             activePhaseNum = 0
+            activeStageDeadlineMs = 0L
             activeStageLabel = "Idle"
-            statusHeadline = "Cleared · Ready for 5-phase RIL sweep"
+            statusHeadline = "Cleared · Ready for RIL sweep"
         }
     }
 
     fun encodeStatus(): String {
+        val now = System.currentTimeMillis()
+        if (now - lastAllowedRatsRefreshMs >= 3000L) {
+            refreshAllowedRatsCache(now)
+        }
         val isNowActive = scanActive || syncPlmnFallbackRunning
         val elapsedSec = if (isNowActive && sweepStartedAtMs > 0L) currentElapsedSeconds() else lastCompletedElapsedSec
+        val remainingSec = if (isNowActive && !syncPlmnFallbackRunning && activeStageDeadlineMs > 0L) {
+            val remMs = (activeStageDeadlineMs - now).coerceAtLeast(0L)
+            ((remMs + 999L) / 1000L).toInt()
+        } else {
+            0
+        }
         val phase = when {
             activePhaseNum in 1..RilPhase.TOTAL_COUNT -> activePhaseNum
             isNowActive -> 1
@@ -132,6 +169,8 @@ internal class RilSweepRunner {
             discoveredCount = totalDiscoveredCount(),
             phaseIndex = phase,
             elapsedSeconds = elapsedSec,
+            stageRemainingSeconds = remainingSec,
+            allowedRatsBySub = cachedAllowedRatsBySub,
             discoveredPlmns = distinctPlmnSet(),
             stageLabel = activeStageLabel,
             statusMessage = statusHeadline
@@ -142,6 +181,7 @@ internal class RilSweepRunner {
     fun snapshotOperatorsPayload(): String = discoveredOperators.values.joinToString(";")
 
     fun appendDiagnosticsSummary(sb: StringBuilder) {
+        sb.append("\nAllowedRATs: ").append(activeAllowedRats.joinToString(", ") { it.name })
         if (totalDiscoveredCount() > 0) sb.append("\nPLMNs: ").append(plmnBreakdownText())
         if (rilTraceLog.isNotEmpty()) sb.append("\nTrace: ").append(rilTraceLog.takeLast(60).joinToString(" -> "))
     }
@@ -152,11 +192,42 @@ internal class RilSweepRunner {
         runCatching { callbackThread.quitSafely() }
     }
 
+    private fun refreshAllowedRatsCache(nowMs: Long) {
+        lastAllowedRatsRefreshMs = nowMs
+        runCatching {
+            val iTel = TelephonyBinderBridge.obtainITelephony()
+            val bySub = TelephonyBinderBridge.queryAllowedRatsByActiveSub(iTel, activeScanSubId)
+            if (bySub.isNotEmpty()) {
+                cachedAllowedRatsBySub = bySub
+                bySub[activeScanSubId]?.let { activeAllowedRats = it }
+            }
+        }
+    }
+
+    private fun pruneDisabledRatCells(allowedRats: Set<RatType>) {
+        if (allowedRats.size == PreferredNetworkFilter.ALL_RATS.size) return
+        val iter = discoveredCells.entries.iterator()
+        while (iter.hasNext()) {
+            val key = iter.next().key
+            val cellRat = when {
+                key.startsWith("NR:") -> RatType.NR
+                key.startsWith("LTE:") -> RatType.LTE
+                key.startsWith("WCDMA:") -> RatType.WCDMA
+                key.startsWith("GSM:") -> RatType.GSM
+                else -> null
+            }
+            if (cellRat != null && cellRat !in allowedRats) {
+                iter.remove()
+            }
+        }
+    }
+
     private fun stopActiveHardwareScanOnly() {
         callbackHandler.removeCallbacksAndMessages(null)
         val sid = activeScanId
         val sub = activeScanSubId
         activeScanId = INVALID_SCAN_ID
+        activeStageDeadlineMs = 0L
         scanActive = false
         syncPlmnFallbackRunning = false
         if (sid != INVALID_SCAN_ID) {
@@ -208,6 +279,7 @@ internal class RilSweepRunner {
     private fun scheduleBusyModemRetry(stage: RilStage, gen: Int) {
         modemBusyRetryStageId = stage.id
         scanActive = true
+        activeStageDeadlineMs = System.currentTimeMillis() + BUSY_MODEM_RETRY_DELAY_MS
         activeStageLabel = "Modem busy · Retrying ${stage.label}"
         statusHeadline = "Modem busy · Retrying ${stage.label}..."
         appendTrace("WaitRetry[${stage.shortTag}]")
@@ -216,13 +288,14 @@ internal class RilSweepRunner {
             if (sweepGeneration == gen) {
                 TelephonyBinderBridge.obtainITelephony()?.let { launchStage(it, subId, stage.id, gen) }
             }
-        }, 3500L)
+        }, BUSY_MODEM_RETRY_DELAY_MS)
     }
 
     private fun advanceOrFinish(gen: Int, nextStageId: String?, completedCleanly: Boolean, lastErr: String?) {
-        if (!nextStageId.isNullOrEmpty()) {
+        val nextEnabled = RilSweepCatalog.nextEnabledStage(nextStageId, activeAllowedRats)
+        if (nextEnabled != null) {
             TelephonyBinderBridge.obtainITelephony()?.let {
-                launchStage(it, activeScanSubId, nextStageId, gen)
+                launchStage(it, activeScanSubId, nextEnabled.id, gen)
                 return
             }
         }
@@ -231,13 +304,15 @@ internal class RilSweepRunner {
 
     private fun launchStage(iTelephony: Any, subId: Int, stageId: String, gen: Int) {
         if (sweepGeneration != gen) return
-        val stage = RilSweepCatalog.stages[stageId] ?: run {
+        val stage = RilSweepCatalog.nextEnabledStage(stageId, activeAllowedRats) ?: run {
             finishOrRunPlmnFallback(gen, true, null)
             return
         }
 
+        val now = System.currentTimeMillis()
         activeStageId = stage.id
-        activeStageStartedAtMs = System.currentTimeMillis()
+        activeStageStartedAtMs = now
+        activeStageDeadlineMs = if (stage.dwellSec > 0) now + stage.dwellSec * 1000L else 0L
         activeStageCallbacksReceived = 0
         activePhaseNum = stage.phase.number
         activeStageLabel = stage.label
@@ -270,10 +345,10 @@ internal class RilSweepRunner {
                         appendTrace("StepAdv[${stage.shortTag}](${stage.dwellSec}s)")
                         TelephonyBinderBridge.stopNetworkScan(iTelephony, subId, scanId)
                         activeScanId = INVALID_SCAN_ID
-                        val nextId = stage.onCompleteId
-                        if (!nextId.isNullOrEmpty()) {
+                        val nextEnabled = RilSweepCatalog.nextEnabledStage(stage.onCompleteId, activeAllowedRats)
+                        if (nextEnabled != null) {
                             callbackHandler.postDelayed({
-                                if (sweepGeneration == gen) launchStage(iTelephony, subId, nextId, gen)
+                                if (sweepGeneration == gen) launchStage(iTelephony, subId, nextEnabled.id, gen)
                             }, 350L)
                         } else {
                             finishOrRunPlmnFallback(gen, true, null)
@@ -290,19 +365,24 @@ internal class RilSweepRunner {
 
     private fun finishOrRunPlmnFallback(gen: Int, completedCleanly: Boolean, lastErr: String?) {
         if (sweepGeneration != gen) return
+        activeStageDeadlineMs = 0L
         val iTel = TelephonyBinderBridge.obtainITelephony()
         if (continuousMode && iTel != null) {
-            appendTrace("Loop->P1")
-            scanActive = true
-            activePhaseNum = 1
-            activeStageLabel = "Continuous loop · Restarting Phase 1"
-            statusHeadline = "Looping to Phase 1 · ${conciseCountSummary()}"
-            callbackHandler.postDelayed({
-                if (sweepGeneration == gen && continuousMode) {
-                    launchStage(iTel, activeScanSubId, RilSweepCatalog.entryStage.id, gen)
-                }
-            }, 600L)
-            return
+            refreshAllowedRatsCache(System.currentTimeMillis())
+            val firstStage = RilSweepCatalog.firstEnabledStage(activeAllowedRats)
+            if (firstStage != null) {
+                appendTrace("Loop->${firstStage.shortTag}")
+                scanActive = true
+                activePhaseNum = firstStage.phase.number
+                activeStageLabel = "Continuous loop · Restarting"
+                statusHeadline = "Looping · ${conciseCountSummary()}"
+                callbackHandler.postDelayed({
+                    if (sweepGeneration == gen && continuousMode) {
+                        launchStage(iTel, activeScanSubId, firstStage.id, gen)
+                    }
+                }, 600L)
+                return
+            }
         }
         if (iTel != null && distinctPlmnSet().size < 2 && !syncPlmnFallbackRunning) {
             appendTrace("AutoChain->SyncPLMN(plmns=${distinctPlmnSet().size})")
@@ -321,6 +401,7 @@ internal class RilSweepRunner {
     private fun launchSyncOperatorPlmnScan(iTelephony: Any, subId: Int, gen: Int) {
         scanActive = true
         syncPlmnFallbackRunning = true
+        activeStageDeadlineMs = 0L
         activePhaseNum = RilPhase.TOTAL_COUNT
         activeStageLabel = "Deep PLMN Operator Query"
         statusHeadline = "Phase ${RilPhase.TOTAL_COUNT}/${RilPhase.TOTAL_COUNT} · Deep PLMN query..."
@@ -347,6 +428,7 @@ internal class RilSweepRunner {
     private fun completeSweepState(gen: Int, headline: String) {
         if (sweepGeneration != gen) return
         lastCompletedElapsedSec = currentElapsedSeconds()
+        activeStageDeadlineMs = 0L
         syncPlmnFallbackRunning = false
         scanActive = false
         activePhaseNum = RilPhase.TOTAL_COUNT

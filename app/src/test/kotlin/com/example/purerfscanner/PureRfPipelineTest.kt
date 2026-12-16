@@ -432,4 +432,86 @@ class PureRfPipelineTest {
         assertEquals("LTE (5G ULI)", CellInfoMapper.resolveSimDataRatLabel(13, "mNrFrequencyRange=0, nrState=NOT_RESTRICTED", listOf(ltePrimary)))
         assertEquals("LTE", CellInfoMapper.resolveSimDataRatLabel(13, "nrState=NONE", listOf(ltePrimary)))
     }
+
+    @Test
+    fun preferredNetworkFilter_andSweepCatalog_skipDisabledRatsAndDecodeCountdown() {
+        // LTE + LTE_CA + UMTS + GSM bitmask (no NETWORK_TYPE_NR bit 19)
+        val lteMask = (1L shl 12) or (1L shl 18) or (1L shl 2) or (1L shl 15)
+        val lteAllowed = com.example.purerfscanner.rf.PreferredNetworkFilter.bitmaskToAllowedRats(lteMask)
+        assertFalse(RatType.NR in lteAllowed)
+        assertTrue(RatType.LTE in lteAllowed)
+
+        // NR + LTE bitmask
+        val nrLteMask = lteMask or (1L shl 19)
+        val nrLteAllowed = com.example.purerfscanner.rf.PreferredNetworkFilter.bitmaskToAllowedRats(nrLteMask)
+        assertTrue(RatType.NR in nrLteAllowed)
+        assertTrue(RatType.LTE in nrLteAllowed)
+
+        // Legacy NETWORK_MODE_LTE_CDMA_EVDO_GSM_WCDMA (10) -> no NR; NETWORK_MODE_NR_ONLY (23) -> NR only
+        assertFalse(RatType.NR in com.example.purerfscanner.rf.PreferredNetworkFilter.legacyModeToAllowedRats(10))
+        assertEquals(setOf(RatType.NR), com.example.purerfscanner.rf.PreferredNetworkFilter.legacyModeToAllowedRats(23))
+
+        // Walking the 25-stage RIL DAG happy-path spine in LTE-only mode visits all 9 primary EUTRAN stages and 0 NGRAN stages
+        val walkedLteStages = mutableListOf<com.example.purerfscanner.shizuku.RilStage>()
+        var curr = RilSweepCatalog.firstEnabledStage(lteAllowed)
+        while (curr != null) {
+            walkedLteStages += curr
+            curr = RilSweepCatalog.nextEnabledStage(curr.onCompleteId, lteAllowed)
+        }
+        assertEquals(9, walkedLteStages.size)
+        assertTrue(walkedLteStages.all { it.accessRat.ratType == RatType.LTE })
+        assertEquals("p2_starlink_b25_full", RilSweepCatalog.nextEnabledStage("p2_starlink_b25_full", lteAllowed)?.id)
+        assertFalse(RilPhase.NR_SUB3.isEnabledFor(lteAllowed))
+        assertFalse(RilPhase.NR_CBAND.isEnabledFor(lteAllowed))
+        assertTrue(RilPhase.LTE_CORE.isEnabledFor(lteAllowed))
+
+        // Walking the happy-path spine in NR-only mode visits all 9 primary NGRAN stages and 0 EUTRAN stages
+        val nrOnly = setOf(RatType.NR)
+        val walkedNrStages = mutableListOf<com.example.purerfscanner.shizuku.RilStage>()
+        var nrCurr = RilSweepCatalog.firstEnabledStage(nrOnly)
+        while (nrCurr != null) {
+            walkedNrStages += nrCurr
+            nrCurr = RilSweepCatalog.nextEnabledStage(nrCurr.onCompleteId, nrOnly)
+        }
+        assertEquals(9, walkedNrStages.size)
+        assertTrue(walkedNrStages.all { it.accessRat.ratType == RatType.NR })
+
+        // RilIpcCodec round-trip for stageRemainingSeconds and allowedRatsBySub
+        val allowedMap = mapOf(1 to setOf(RatType.LTE, RatType.WCDMA, RatType.GSM), 2 to setOf(RatType.NR, RatType.LTE))
+        val wire = RilIpcCodec.encodeScanStatus(
+            isActive = true,
+            discoveredCount = 9,
+            phaseIndex = 4,
+            elapsedSeconds = 22,
+            stageRemainingSeconds = 11,
+            allowedRatsBySub = allowedMap,
+            discoveredPlmns = listOf("310-260"),
+            stageLabel = "Core US LTE · B2",
+            statusMessage = "Phase 4/5 · Core US LTE · B2"
+        )
+        val decoded = RilIpcCodec.decodeScanStatus(wire)
+        assertEquals(11, decoded.stageRemainingSeconds)
+        assertEquals(allowedMap, decoded.allowedRatsBySub)
+
+        // ObservationFusion drops disabled NR cells (both live and RIL) when OS Preferred Network Type is LTE
+        val engine = PureRfInferenceEngine()
+        val lteSub = SimSubscriptionSnapshot(1, 0, "T-Mobile", "310-260", "310-260", "T-Mobile", "LTE", allowedRats = lteAllowed)
+        val liveLte = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 66786, pci = 12)
+        val staleLiveNr = sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.SECONDARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000, pci = 509)
+        val rilNr = sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR, mcc = "311", mnc = "480", arfcn = 648672, pci = 318, fromRil = true)
+        val rilLte = sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR, mcc = "311", mnc = "480", arfcn = 5180, pci = 211, fromRil = true)
+
+        val fused = ObservationFusion.fuseAndResolve(
+            subscriptions = listOf(lteSub),
+            liveObservations = listOf(liveLte, staleLiveNr),
+            rilObservations = listOf(rilNr, rilLte),
+            operatorObservations = emptyList(),
+            physicalChannels = emptyList(),
+            engine = engine,
+            scannedAtEpochMs = 1_700_000_000_000L,
+            allowedRatsBySub = mapOf(1 to lteAllowed)
+        )
+        assertEquals(2, fused.size)
+        assertTrue(fused.all { it.raw.rat == RatType.LTE })
+    }
 }

@@ -76,8 +76,12 @@ internal fun FilterAndSummaryBar(
             InstrumentFilterPill("Neighbors", state.roleFilter == RoleFilter.NEIGHBORS) {
                 onRoleFilter(if (state.roleFilter == RoleFilter.NEIGHBORS) RoleFilter.ALL else RoleFilter.NEIGHBORS)
             }
-            InstrumentFilterPill("5G NR", state.ratFilter == RatType.NR) { onRatFilter(RatType.NR) }
-            InstrumentFilterPill("LTE", state.ratFilter == RatType.LTE) { onRatFilter(RatType.LTE) }
+            if (RatType.NR in state.allowedRats) {
+                InstrumentFilterPill("5G NR", state.ratFilter == RatType.NR) { onRatFilter(RatType.NR) }
+            }
+            if (RatType.LTE in state.allowedRats) {
+                InstrumentFilterPill("LTE", state.ratFilter == RatType.LTE) { onRatFilter(RatType.LTE) }
+            }
 
             for (tier in InferenceTier.entries.filter { it.showInQuickFilter }) {
                 InstrumentFilterPill(

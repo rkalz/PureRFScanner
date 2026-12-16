@@ -29,6 +29,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
 import com.example.purerfscanner.model.RilPhase
 import com.example.purerfscanner.rf.SpectrumMath
@@ -68,20 +69,34 @@ internal fun SpectrumSweepConsole(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(
-                    text = when {
-                        isSweeping -> shiz.rilActiveStageLabel.ifBlank { "Sweeping 5G NR & LTE..." }
-                        shiz.state == ShizukuConnectionState.READY ->
-                            shiz.rilStatusMessage.ifBlank { "Ready for 5-phase RIL sweep" }
-                        else -> shiz.rilStatusMessage
-                    },
-                    color = RfColors.TextPrimary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = when {
+                            isSweeping -> shiz.rilActiveStageLabel.ifBlank {
+                                if (RatType.NR in state.allowedRats) "Sweeping 5G NR & LTE..." else "Sweeping LTE..."
+                            }
+                            shiz.state == ShizukuConnectionState.READY ->
+                                shiz.rilStatusMessage.ifBlank { "Ready for 5-phase RIL sweep" }
+                            else -> shiz.rilStatusMessage
+                        },
+                        color = RfColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (isSweeping && shiz.rilStageRemainingSeconds > 0) {
+                        TagChip(
+                            text = "${shiz.rilStageRemainingSeconds}s",
+                            color = RfColors.AccentMint
+                        )
+                    }
+                }
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "${cells.size} cells",
@@ -97,10 +112,12 @@ internal fun SpectrumSweepConsole(
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 for (phase in RilPhase.entries) {
+                    val phaseEnabled = phase.isEnabledFor(state.allowedRats)
                     PhaseSegmentBar(
                         label = phase.barLabel,
-                        active = isSweeping && phaseIndex == phase.number,
-                        done = (!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > phase.number,
+                        active = phaseEnabled && isSweeping && phaseIndex == phase.number,
+                        done = phaseEnabled && ((!isSweeping && shiz.rilElapsedSeconds > 0) || phaseIndex > phase.number),
+                        skipped = !phaseEnabled,
                         modifier = Modifier.weight(1f)
                     )
                 }

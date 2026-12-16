@@ -15,6 +15,7 @@ import com.example.purerfscanner.model.SimSubscriptionSnapshot
 import com.example.purerfscanner.rf.CellInfoMapper
 import com.example.purerfscanner.rf.DualSimCellScanner
 import com.example.purerfscanner.rf.ObservationFusion
+import com.example.purerfscanner.rf.PreferredNetworkFilter
 import com.example.purerfscanner.rf.PureRfInferenceEngine
 import com.example.purerfscanner.rf.ScanModeEvaluator
 import com.example.purerfscanner.shizuku.PrivilegedTelemetryBundle
@@ -42,6 +43,7 @@ data class PureRfUiState(
     val isSystemLocationOn: Boolean = true,
     val securityAudit: SecurityAuditStatus = SecurityAuditStatus(false, emptyList()),
     val subscriptions: List<SimSubscriptionSnapshot> = emptyList(),
+    val allowedRats: Set<RatType> = PreferredNetworkFilter.ALL_RATS,
     val scanModeAssessment: ScanModeAssessment = ScanModeEvaluator.evaluate(emptyList()),
     val allCells: List<ResolvedAntennaCell> = emptyList(),
     val cacheEntries: List<FrequencyCacheEntry> = emptyList(),
@@ -62,8 +64,8 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     companion object {
         private val TIME_FORMATTER: DateTimeFormatter =
             DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
-        private const val RIL_POLL_INTERVAL_MS = 1500L
-        private const val MAX_SINGLE_SWEEP_POLL_TICKS = 160
+        private const val RIL_POLL_INTERVAL_MS = 1000L
+        private const val MAX_SINGLE_SWEEP_POLL_TICKS = 260
     }
 
     private val scanner = DualSimCellScanner(application.applicationContext)
@@ -121,6 +123,11 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             startShizukuRilSweepAndMonitor()
         } else {
             wasSweepPausedByBackground = false
+            if (granted) {
+                viewModelScope.launch(Dispatchers.IO) {
+                    executeLiveSnapshot(blockingModemWait = false)
+                }
+            }
         }
     }
 
@@ -170,11 +177,17 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     private fun startShizukuRilSweepAndMonitor() {
         sweepMonitorJob?.cancel()
         sweepMonitorJob = viewModelScope.launch(Dispatchers.IO) {
-            val subId = _uiState.value.subscriptions.firstOrNull()?.subscriptionId
+            val stateSnap = _uiState.value
+            val primarySub = stateSnap.subscriptions.firstOrNull()
+            val subId = primarySub?.subscriptionId
                 ?: SubscriptionManager.getDefaultSubscriptionId()
+            val allowedHint = shizukuController.state.value.allowedRatsBySub[subId]
+                ?: primarySub?.allowedRats
+                ?: stateSnap.allowedRats
             shizukuController.startRilAllCarrierSweep(
                 subId = subId,
-                continuous = _uiState.value.continuousScanEnabled
+                continuous = stateSnap.continuousScanEnabled,
+                allowedRatsHint = allowedHint
             )
 
             var ticks = 0
@@ -198,18 +211,42 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             } else {
                 PrivilegedTelemetryBundle(emptyList(), "", emptyList())
             }
-            val primarySub = live.subscriptions.firstOrNull()
+
+            val effectiveSubs = live.subscriptions.map { sub ->
+                val privAllowed = bundle.allowedRatsBySub[sub.subscriptionId]
+                if (privAllowed != null && privAllowed.isNotEmpty() && privAllowed != sub.allowedRats) {
+                    val subObs = live.observations.filter {
+                        it.subscriptionId == sub.subscriptionId && it.rat in privAllowed
+                    }
+                    val serving = subObs.count { it.isServingOrRegistered }
+                    sub.copy(
+                        allowedRats = privAllowed,
+                        servingCount = serving,
+                        neighborCount = (subObs.size - serving).coerceAtLeast(0)
+                    )
+                } else {
+                    sub
+                }
+            }
+            val effectiveAllowedRats = when {
+                effectiveSubs.isNotEmpty() -> effectiveSubs.flatMap { it.allowedRats }.toSet()
+                bundle.allowedRatsBySub.isNotEmpty() -> bundle.allowedRatsBySub.values.flatten().toSet()
+                else -> PreferredNetworkFilter.ALL_RATS
+            }.ifEmpty { PreferredNetworkFilter.ALL_RATS }
+
+            val primarySub = effectiveSubs.firstOrNull()
             val sweepSubId = primarySub?.subscriptionId ?: SubscriptionManager.getDefaultSubscriptionId()
             val sweepSlot = primarySub?.simSlotIndex ?: 0
 
             val resolved = ObservationFusion.fuseAndResolve(
-                subscriptions = live.subscriptions,
+                subscriptions = effectiveSubs,
                 liveObservations = live.observations,
                 rilObservations = CellInfoMapper.mapShizukuRilCells(bundle.rilCells, sweepSubId, sweepSlot),
                 operatorObservations = CellInfoMapper.mapDiscoveredOperatorsPayload(bundle.operatorsPayload, sweepSubId, sweepSlot),
                 physicalChannels = bundle.physicalChannels,
                 engine = inferenceEngine,
-                scannedAtEpochMs = live.scannedAtEpochMs
+                scannedAtEpochMs = live.scannedAtEpochMs,
+                allowedRatsBySub = bundle.allowedRatsBySub
             )
 
             val formattedTime = Instant.ofEpochMilli(live.scannedAtEpochMs)
@@ -220,8 +257,10 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 prev.copy(
                     isScanning = false,
                     isSystemLocationOn = live.isSystemLocationToggleOn,
-                    subscriptions = live.subscriptions,
-                    scanModeAssessment = ScanModeEvaluator.evaluate(live.subscriptions),
+                    subscriptions = effectiveSubs,
+                    allowedRats = effectiveAllowedRats,
+                    ratFilter = prev.ratFilter?.takeIf { it in effectiveAllowedRats },
+                    scanModeAssessment = ScanModeEvaluator.evaluate(effectiveSubs),
                     allCells = resolved,
                     cacheEntries = inferenceEngine.snapshotCacheEntries(),
                     lastScanTimeFormatted = formattedTime,
