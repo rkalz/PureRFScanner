@@ -1,10 +1,15 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.5`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.6`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. Band-Locked Multi-Window Spectrum Sweep Bars & Green-Tipped Connected Pins (`v2.8.5`)
+### 0. Distinct `PCell` vs. `SCell` Markers Across Timeline & Band Cards (`v2.8.6`)
+- **Change:** Differentiated primary (`PCell`) and secondary (`SCell` — CA / EN-DC / NR-DC) serving icons on both the `SpectrumBandTimeline` and `AntennaTelemetryRow` cards: **`PCell`** renders as a **solid emerald-green circle (`●`, `AccentMint`)**, while **`SCell`** renders as a **hollow mint-emerald diamond (`◇`, `AccentScell`)** atop its carrier-colored stem (and at the leading edge of secondary serving band cards). `PureRfInferenceEngine` also normalizes at most one `PRIMARY_SERVING` cell per SIM slot so modems that omit `CONNECTION_PRIMARY_SERVING` never render duplicate `PCell` markers.
+
+---
+
+### 0a. Band-Locked Multi-Window Spectrum Sweep Bars & Green-Tipped Connected Pins (`v2.8.5`)
 - **Range-Locked Sweep Windows (`SpectrumBandTimeline`, `RilSweepCatalog`, `SpectrumMath`):** Instead of sweeping one cursor endlessly across the entire `600 MHz – 39 GHz` bar regardless of what the modem is probing, `RilStage.downlinkMhzRanges()` maps each active stage's 3GPP channels/bands from `eutra_bands.tsv` and `nr_bands.tsv` into exact logarithmic x-axis windows via `computeSweepWindows()`. Narrow bands/channels expand to a visible `5.5%` minimum window width, contiguous bands merge before exaggeration, and disjoint multi-band stages (such as `n71 + n25`, `n255 + n256`, `B13/14/17/5 + B30 + B48`, and `n258/n261 + n260`) render **2–3 simultaneous synchronized sweep bars** strictly inside the active spectrum slices.
 - **Connected Pin Green Dot:** Connected serving pins (`isServingOrRegistered`) on `SpectrumBandTimeline` now keep their carrier-colored vertical stem, draw on top of neighbor pins, and render a vibrant green dot (`RfColors.AccentMint` with a dark `BgDeep` collar) at the top of the stem.
 

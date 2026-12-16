@@ -27,6 +27,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -47,13 +49,24 @@ internal data class SweepWindow(
         get() = endFrac - startFrac
 }
 
+internal enum class PinRole(val sortRank: Int) {
+    NEIGHBOR(0),
+    SECONDARY_SERVING(1),
+    PRIMARY_SERVING(2);
+
+    val isConnected: Boolean
+        get() = this != NEIGHBOR
+}
+
 internal data class PlottedCellPin(
     val xFrac: Float,
     val strengthFrac: Float,
     val lineColor: Color,
-    val isConnected: Boolean,
-    val sortRank: Int
-)
+    val role: PinRole
+) {
+    val isConnected: Boolean
+        get() = role.isConnected
+}
 
 private val SPECTRUM_TICKS = listOf(
     SpectrumTick(600.0, "600M"),
@@ -80,10 +93,6 @@ internal fun freqToXFraction(mhz: Double): Float =
 
 /**
  * Converts active 3GPP downlink MHz intervals into one or more logarithmic x-axis sweep windows.
- *
- * - Contiguous bands (e.g., 700 MHz `B12/13/14/17`) merge before exaggeration.
- * - Narrow bands/channels expand to at least [minWindowFrac] so the sweep window is clearly visible.
- * - Disjoint bands (e.g., `n71 + n25` or `n258/n261 + n260`) remain separate simultaneous sweep bars.
  */
 internal fun computeSweepWindows(
     mhzRanges: List<ClosedFloatingPointRange<Double>>,
@@ -147,20 +156,29 @@ internal fun buildPlottedCellPins(cells: List<ResolvedAntennaCell>): List<Plotte
         val mhz = cell.inference.spectrum?.downlinkMhz ?: return@mapNotNull null
         val dbm = cell.raw.primaryDbm ?: -115
         val strengthFrac = ((dbm + 130f) / 70f).coerceIn(0.18f, 1f)
-        val isConnected = cell.raw.isServingOrRegistered
-        val rank = when {
-            cell.raw.connectionRole == ConnectionRole.PRIMARY_SERVING -> 2
-            isConnected -> 1
-            else -> 0
+        val pinRole = when {
+            cell.raw.connectionRole == ConnectionRole.PRIMARY_SERVING -> PinRole.PRIMARY_SERVING
+            cell.raw.isServingOrRegistered -> PinRole.SECONDARY_SERVING
+            else -> PinRole.NEIGHBOR
         }
         PlottedCellPin(
             xFrac = freqToXFraction(mhz),
             strengthFrac = strengthFrac,
             lineColor = RfColors.forCarrier(cell.inference.primaryGroup),
-            isConnected = isConnected,
-            sortRank = rank
+            role = pinRole
         )
-    }.sortedWith(compareBy<PlottedCellPin> { it.sortRank }.thenBy { it.strengthFrac })
+    }.sortedWith(compareBy<PlottedCellPin> { it.role.sortRank }.thenBy { it.strengthFrac })
+
+internal fun DrawScope.drawDiamond(center: Offset, radiusPx: Float, color: Color) {
+    val path = Path().apply {
+        moveTo(center.x, center.y - radiusPx)
+        lineTo(center.x + radiusPx, center.y)
+        lineTo(center.x, center.y + radiusPx)
+        lineTo(center.x - radiusPx, center.y)
+        close()
+    }
+    drawPath(path = path, color = color)
+}
 
 @Composable
 internal fun SpectrumBandTimeline(
@@ -233,7 +251,6 @@ internal fun SpectrumBandTimeline(
                     val x1 = win.endFrac * w
                     val winW = (x1 - x0).coerceAtLeast(2f)
 
-                    // Active band window backdrop & top/bottom rail markers
                     drawRect(
                         color = RfColors.AccentMint.copy(alpha = 0.075f),
                         topLeft = Offset(x0, 0f),
@@ -246,7 +263,6 @@ internal fun SpectrumBandTimeline(
                         strokeWidth = 1.5.dp.toPx()
                     )
 
-                    // Local sweep cursor & glow clamped strictly within [x0, x1]
                     val cx = x0 + cursorFrac * winW
                     val glowHalf = (winW * 0.45f).coerceIn(8.dp.toPx(), 20.dp.toPx())
                     val glowLeft = (cx - glowHalf).coerceAtLeast(x0)
@@ -278,29 +294,40 @@ internal fun SpectrumBandTimeline(
             for (pin in plottedPoints) {
                 val x = pin.xFrac * w
                 val topY = baselineY - (baselineY - 6.dp.toPx()) * pin.strengthFrac
+                val tip = Offset(x, topY)
                 drawLine(
                     color = if (pin.isConnected) pin.lineColor else pin.lineColor.copy(alpha = 0.82f),
                     start = Offset(x, baselineY),
-                    end = Offset(x, topY),
+                    end = tip,
                     strokeWidth = (if (pin.isConnected) 2.8.dp else 2.4.dp).toPx()
                 )
-                if (pin.isConnected) {
-                    drawCircle(
-                        color = RfColors.BgDeep,
-                        radius = 4.5.dp.toPx(),
-                        center = Offset(x, topY)
-                    )
-                    drawCircle(
-                        color = RfColors.AccentMint,
-                        radius = 3.4.dp.toPx(),
-                        center = Offset(x, topY)
-                    )
-                } else {
-                    drawCircle(
-                        color = pin.lineColor,
-                        radius = 2.8.dp.toPx(),
-                        center = Offset(x, topY)
-                    )
+                when (pin.role) {
+                    PinRole.PRIMARY_SERVING -> {
+                        // PCell: solid emerald-green circle with dark collar
+                        drawCircle(
+                            color = RfColors.BgDeep,
+                            radius = 4.7.dp.toPx(),
+                            center = tip
+                        )
+                        drawCircle(
+                            color = RfColors.AccentMint,
+                            radius = 3.6.dp.toPx(),
+                            center = tip
+                        )
+                    }
+                    PinRole.SECONDARY_SERVING -> {
+                        // SCell (CA / EN-DC / NR-DC): hollow mint-emerald diamond with dark collar
+                        drawDiamond(center = tip, radiusPx = 5.6.dp.toPx(), color = RfColors.BgDeep)
+                        drawDiamond(center = tip, radiusPx = 4.5.dp.toPx(), color = RfColors.AccentScell)
+                        drawDiamond(center = tip, radiusPx = 2.0.dp.toPx(), color = RfColors.BgDeep)
+                    }
+                    PinRole.NEIGHBOR -> {
+                        drawCircle(
+                            color = pin.lineColor,
+                            radius = 2.7.dp.toPx(),
+                            center = tip
+                        )
+                    }
                 }
             }
         }

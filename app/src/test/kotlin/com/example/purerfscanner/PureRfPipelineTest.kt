@@ -625,19 +625,26 @@ class PureRfPipelineTest {
             RilSweepCatalog.resolveStageByLabelOrId("Modem busy · Retrying ${tmoLowMid.label}")?.id
         )
 
-        // Plotted pins sort connected pins last (on top) with isConnected = true and carrier lineColor intact
+        // Plotted pins distinguish NEIGHBOR, SECONDARY_SERVING (SCell), and PRIMARY_SERVING (PCell),
+        // sorting NEIGHBOR -> SCell -> PCell (topmost) and demoting duplicate PRIMARY_SERVING on the same SIM slot
         val engine = PureRfInferenceEngine()
         val pins = com.example.purerfscanner.ui.buildPlottedCellPins(
             engine.processScanBatch(
                 listOf(
                     sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR, mcc = "311", mnc = "480", arfcn = 648672, pci = 318, dbm = -72, fromRil = true),
-                    sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 519000, pci = 509, dbm = -88)
+                    sampleObs(slot = 0, rat = RatType.NR, role = ConnectionRole.SECONDARY_SERVING, mcc = "310", mnc = "260", arfcn = 505000, pci = 120, dbm = -84),
+                    sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 66786, pci = 509, dbm = -88),
+                    sampleObs(slot = 0, rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING, mcc = "310", mnc = "260", arfcn = 900, pci = 509, dbm = -95)
                 )
             )
         )
-        assertEquals(2, pins.size)
+        assertEquals(4, pins.size)
+        assertEquals(com.example.purerfscanner.ui.PinRole.NEIGHBOR, pins[0].role)
         assertFalse(pins[0].isConnected)
-        assertTrue(pins[1].isConnected)
-        assertEquals(com.example.purerfscanner.ui.RfColors.forCarrier(CarrierGroup.TMOBILE), pins[1].lineColor)
+        assertEquals(com.example.purerfscanner.ui.PinRole.SECONDARY_SERVING, pins[1].role)
+        assertEquals(com.example.purerfscanner.ui.PinRole.SECONDARY_SERVING, pins[2].role)
+        assertEquals(com.example.purerfscanner.ui.PinRole.PRIMARY_SERVING, pins[3].role)
+        assertTrue(pins[3].isConnected)
+        assertEquals(com.example.purerfscanner.ui.RfColors.forCarrier(CarrierGroup.TMOBILE), pins[3].lineColor)
     }
 }

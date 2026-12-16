@@ -39,7 +39,7 @@ class PureRfInferenceEngine {
         observations: List<RawCellObservation>,
         nowEpochMs: Long = System.currentTimeMillis()
     ): List<ResolvedAntennaCell> {
-        val deduplicatedObs = collapseSameInfrastructureTwins(observations)
+        val deduplicatedObs = enforceSinglePrimaryPerSlot(collapseSameInfrastructureTwins(observations))
         updateSessionFrequencyCache(deduplicatedObs, nowEpochMs)
 
         val initialResults = deduplicatedObs.map { obs -> obs to inferSingleCell(obs) }
@@ -247,6 +247,26 @@ class PureRfInferenceEngine {
             )
         }
         return result
+    }
+
+    private fun enforceSinglePrimaryPerSlot(rawList: List<RawCellObservation>): List<RawCellObservation> {
+        val winnerIdxBySlot = HashMap<Int, Int>()
+        for (i in rawList.indices) {
+            val obs = rawList[i]
+            if (obs.connectionRole != ConnectionRole.PRIMARY_SERVING) continue
+            val prevIdx = winnerIdxBySlot[obs.simSlotIndex]
+            if (prevIdx == null || (obs.primaryDbm ?: -999) > (rawList[prevIdx].primaryDbm ?: -999)) {
+                winnerIdxBySlot[obs.simSlotIndex] = i
+            }
+        }
+        if (winnerIdxBySlot.isEmpty()) return rawList
+        return rawList.mapIndexed { idx, obs ->
+            if (obs.connectionRole == ConnectionRole.PRIMARY_SERVING && winnerIdxBySlot[obs.simSlotIndex] != idx) {
+                obs.copy(connectionRole = ConnectionRole.SECONDARY_SERVING)
+            } else {
+                obs
+            }
+        }
     }
 
     private fun updateSessionFrequencyCache(

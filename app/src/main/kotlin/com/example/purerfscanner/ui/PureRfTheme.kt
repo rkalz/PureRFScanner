@@ -21,6 +21,7 @@ object RfColors {
     val TextMuted = Color(0xFF5D626C)
 
     val AccentMint = Color(0xFF22C55E)
+    val AccentScell = Color(0xFF34D399)
     val AccentSky = Color(0xFF38BDF8)
     val AccentAmber = Color(0xFFF59E0B)
     val AccentCoral = Color(0xFFF43F5E)

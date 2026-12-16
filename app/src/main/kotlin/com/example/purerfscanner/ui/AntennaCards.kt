@@ -1,5 +1,6 @@
 package com.example.purerfscanner.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,12 +182,7 @@ internal fun AntennaTelemetryRow(
                 modifier = Modifier.weight(1f)
             ) {
                 if (isServing) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(RfColors.AccentMint)
-                    )
+                    ServingCellRoleIcon(isPrimary = isPrimary)
                 }
                 Text(
                     text = ratDisplayLabel,
@@ -287,6 +283,26 @@ internal fun AntennaTelemetryRow(
                     lineHeight = 15.sp
                 )
             }
+        }
+    }
+}
+
+@Composable
+internal fun ServingCellRoleIcon(
+    isPrimary: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier.size(10.dp)) {
+        val center = Offset(size.width * 0.5f, size.height * 0.5f)
+        if (isPrimary) {
+            drawCircle(
+                color = RfColors.AccentMint,
+                radius = 3.8.dp.toPx(),
+                center = center
+            )
+        } else {
+            drawDiamond(center = center, radiusPx = 4.6.dp.toPx(), color = RfColors.AccentScell)
+            drawDiamond(center = center, radiusPx = 2.0.dp.toPx(), color = RfColors.BgElevated)
         }
     }
 }

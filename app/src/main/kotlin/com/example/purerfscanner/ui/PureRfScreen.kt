@@ -189,14 +189,11 @@ fun PureRfScreen(viewModel: PureRfViewModel) {
                     )
                 }
                 if (isGroupExpanded) {
-                    val primaryCellKey = group.cells.firstOrNull {
-                        it.raw.connectionRole == ConnectionRole.PRIMARY_SERVING
-                    }?.idKey
                     items(group.cells, key = { it.idKey }) { cell ->
                         val isExpanded = cell.idKey in expandedCellKeys
                         AntennaTelemetryRow(
                             cell = cell,
-                            isPrimary = (cell.idKey == primaryCellKey),
+                            isPrimary = (cell.raw.connectionRole == ConnectionRole.PRIMARY_SERVING),
                             expanded = isExpanded,
                             onToggleExpand = {
                                 expandedCellKeys = if (isExpanded) {
