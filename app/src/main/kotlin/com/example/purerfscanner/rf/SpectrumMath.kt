@@ -653,7 +653,6 @@ object SpectrumMath {
     }
 
     private val restrictedPlmns = setOf(
-        "313-100", "313-110", "313-120", "313-130", "313-140", "312-670", // FirstNet public-safety
         "315-010", // Private CBRS OnGo
         "311-810"  // Southern Linc critical-infrastructure / utility
     )
@@ -663,7 +662,7 @@ object SpectrumMath {
         primaryPlmn: String?,
         @Suppress("UNUSED_PARAMETER") additionalPlmns: List<String> = emptyList()
     ): Boolean {
-        if (bandNumber == 14 || bandNumber == 53 || bandNumber == 254) return true
+        if (bandNumber == 53 || bandNumber == 254) return true
         return PlmnRegistry.normalize(primaryPlmn) in restrictedPlmns
     }
 }

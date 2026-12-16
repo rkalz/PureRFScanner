@@ -267,4 +267,17 @@ class PureRfPipelineTest {
         assertEquals("High", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(261, 28000.0))
         assertEquals(null, com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(null, null))
     }
+
+    @Test
+    fun isRestrictedBand_onlyFlagsStrictlyNonRegularCarrierNetworks() {
+        assertFalse(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(14, "310-410", listOf("313-100")))
+        assertFalse(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(14, "313-100", emptyList()))
+        assertFalse(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(77, "313-100", emptyList()))
+        assertFalse(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(2, "310-410", listOf("313-100")))
+
+        assertTrue(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(53, null, emptyList()))
+        assertTrue(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(254, "901-01", emptyList()))
+        assertTrue(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(48, "315-010", emptyList()))
+        assertTrue(com.example.purerfscanner.rf.SpectrumMath.isRestrictedBand(26, "311-810", emptyList()))
+    }
 }
