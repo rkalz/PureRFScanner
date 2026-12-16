@@ -1084,7 +1084,7 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 ),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 18,
-                onCompleteId = null,
+                onCompleteId = "p1_nr_us_extra",
                 onErrorId = "p1_lte_tmobile_safe"
             ),
             RilStage(
@@ -1096,6 +1096,123 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 specifiers = arrayOf(lteHomeUs),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 16,
+                onCompleteId = "p1_nr_us_extra",
+                onErrorId = "p1_nr_us_extra"
+            ),
+            RilStage(
+                id = "p1_nr_us_extra",
+                shortTag = "NR_USX",
+                phaseNum = 3,
+                shortLabel = "Additional US 5G NR (n12/13/14/30/48/26/78/29/53)",
+                label = "Additional US Sub-6 5G NR Bands",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(12, 13, 14, 30, 48, 26, 78, 29, 53, 254),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 16,
+                onCompleteId = "p1_lte_us_extra",
+                onErrorId = "p1_nr_us_extra_safe"
+            ),
+            RilStage(
+                id = "p1_nr_us_extra_safe",
+                shortTag = "NR_USXS",
+                phaseNum = 3,
+                shortLabel = "Core Extra US 5G NR (n12/n14/n30/n48)",
+                label = "Core Extra US 5G NR Fallback Bands",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(12, 14, 30, 48),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 14,
+                onCompleteId = "p1_lte_us_extra",
+                onErrorId = "p1_lte_us_extra"
+            ),
+            RilStage(
+                id = "p1_lte_us_extra",
+                shortTag = "LTE_USX",
+                phaseNum = 3,
+                shortLabel = "Additional US LTE (B26/B29/B46/B7/B38)",
+                label = "Additional US & Border LTE Bands",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.EutranBand.BAND_26,
+                            29,
+                            AccessNetworkConstants.EutranBand.BAND_46,
+                            AccessNetworkConstants.EutranBand.BAND_7,
+                            AccessNetworkConstants.EutranBand.BAND_38
+                        ),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 14,
+                onCompleteId = "p1_nr_mmwave",
+                onErrorId = "p1_lte_us_extra_safe"
+            ),
+            RilStage(
+                id = "p1_lte_us_extra_safe",
+                shortTag = "LTE_USXS",
+                phaseNum = 3,
+                shortLabel = "Core Extra US LTE (B26/B46)",
+                label = "Core Extra US LTE Fallback Bands",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.EutranBand.BAND_26,
+                            AccessNetworkConstants.EutranBand.BAND_46
+                        ),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 12,
+                onCompleteId = "p1_nr_mmwave",
+                onErrorId = "p1_nr_mmwave"
+            ),
+            RilStage(
+                id = "p1_nr_mmwave",
+                shortTag = "NR_MMW",
+                phaseNum = 3,
+                shortLabel = "5G NR mmWave (n261/n260/n258)",
+                label = "5G FR2 mmWave Sweep (28 / 39 / 24 GHz)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(261, 260, 258),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 15,
+                onCompleteId = null,
+                onErrorId = "p1_nr_mmwave_safe"
+            ),
+            RilStage(
+                id = "p1_nr_mmwave_safe",
+                shortTag = "NR_MMWS",
+                phaseNum = 3,
+                shortLabel = "5G NR mmWave Core (n261/n260)",
+                label = "5G FR2 mmWave Fallback (28 / 39 GHz)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(261, 260),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 12,
                 onCompleteId = null,
                 onErrorId = null
             )

@@ -264,7 +264,7 @@ class PureRfPipelineTest {
         assertEquals("Low", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(71, 632.0))
         assertEquals("Mid", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(77, 3760.0))
         assertEquals("Mid", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(2, 1960.0))
-        assertEquals("High", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(261, 28000.0))
+        assertEquals("mmWave", com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(261, 28000.0))
         assertEquals(null, com.example.purerfscanner.rf.SpectrumMath.bandTierLabel(null, null))
     }
 }

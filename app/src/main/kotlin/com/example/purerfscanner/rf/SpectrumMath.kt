@@ -641,13 +641,13 @@ object SpectrumMath {
             return when {
                 downlinkMhz < 1000.0 -> "Low"
                 downlinkMhz < 24000.0 -> "Mid"
-                else -> "High"
+                else -> "mmWave"
             }
         }
         return when (bandNumber) {
             null -> null
             5, 12, 13, 14, 17, 26, 28, 29, 71, 850 -> "Low"
-            257, 258, 260, 261 -> "High"
+            257, 258, 260, 261 -> "mmWave"
             else -> "Mid"
         }
     }

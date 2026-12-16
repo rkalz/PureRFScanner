@@ -1245,7 +1245,7 @@ private fun AntennaTelemetryRow(
     val bandTierColor = when (bandTier) {
         "Low" -> RfColors.AccentTeal
         "Mid" -> RfColors.AccentSky
-        "High" -> RfColors.AccentAmber
+        "mmWave" -> RfColors.AccentAmber
         else -> RfColors.TextSecondary
     }
     val dbmColor = RfColors.forDbm(raw.primaryDbm)
