@@ -1011,8 +1011,8 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 specifiers = arrayOf(lteForeignSafe),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 16,
-                onCompleteId = "p1_us_home_tail",
-                onErrorId = "p1_us_home_tail"
+                onCompleteId = "p1_nr_tmobile",
+                onErrorId = "p1_nr_tmobile"
             ),
             RilStage(
                 id = "p1_lte_shared_us",
@@ -1023,18 +1023,79 @@ class PrivilegedRfUserService : IPrivilegedRfService.Stub {
                 specifiers = arrayOf(lteSharedUs),
                 maxSearchSec = 60,
                 earlyAdvanceAfterSec = 15,
-                onCompleteId = "p1_us_home_tail",
-                onErrorId = "p1_us_home_tail"
+                onCompleteId = "p1_nr_tmobile",
+                onErrorId = "p1_nr_tmobile"
             ),
             RilStage(
-                id = "p1_us_home_tail",
-                shortTag = "US_Home",
+                id = "p1_nr_tmobile",
+                shortTag = "NR_TMO",
                 phaseNum = 3,
-                shortLabel = "Remaining US Bands (n41/n71/n25 + B25/B41/B71)",
-                label = "Remaining US Bands (n41 / n71 / n25 + B25 / B41 / B71)",
-                specifiers = arrayOf(nrHomeUs, lteHomeUs),
+                shortLabel = "Targeted T-Mobile 5G NR (n41/n71/n25/n66/n2)",
+                label = "Targeted T-Mobile 5G NR Bands (n41 / n71 / n25 / n66 / n2)",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.NGRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.NgranBands.BAND_41,
+                            AccessNetworkConstants.NgranBands.BAND_71,
+                            AccessNetworkConstants.NgranBands.BAND_25,
+                            AccessNetworkConstants.NgranBands.BAND_66,
+                            AccessNetworkConstants.NgranBands.BAND_2
+                        ),
+                        emptyChannels
+                    )
+                ),
                 maxSearchSec = 60,
-                earlyAdvanceAfterSec = 12,
+                earlyAdvanceAfterSec = 22,
+                onCompleteId = "p1_lte_tmobile",
+                onErrorId = "p1_nr_tmobile_safe"
+            ),
+            RilStage(
+                id = "p1_nr_tmobile_safe",
+                shortTag = "NR_TMOS",
+                phaseNum = 3,
+                shortLabel = "Core T-Mobile 5G NR (n41/n71/n25)",
+                label = "Core T-Mobile 5G NR Fallback Bands",
+                specifiers = arrayOf(nrHomeUs),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 18,
+                onCompleteId = "p1_lte_tmobile",
+                onErrorId = "p1_lte_tmobile"
+            ),
+            RilStage(
+                id = "p1_lte_tmobile",
+                shortTag = "LTE_TMO",
+                phaseNum = 3,
+                shortLabel = "Targeted T-Mobile LTE (B41/B71/B25/B2/B66/B12)",
+                label = "Targeted T-Mobile LTE Bands",
+                specifiers = arrayOf(
+                    RadioAccessSpecifier(
+                        AccessNetworkConstants.AccessNetworkType.EUTRAN,
+                        intArrayOf(
+                            AccessNetworkConstants.EutranBand.BAND_41,
+                            AccessNetworkConstants.EutranBand.BAND_71,
+                            AccessNetworkConstants.EutranBand.BAND_25,
+                            AccessNetworkConstants.EutranBand.BAND_2,
+                            AccessNetworkConstants.EutranBand.BAND_66,
+                            AccessNetworkConstants.EutranBand.BAND_12
+                        ),
+                        emptyChannels
+                    )
+                ),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 18,
+                onCompleteId = null,
+                onErrorId = "p1_lte_tmobile_safe"
+            ),
+            RilStage(
+                id = "p1_lte_tmobile_safe",
+                shortTag = "LTE_TMOS",
+                phaseNum = 3,
+                shortLabel = "Core T-Mobile LTE (B41/B71/B25)",
+                label = "Core T-Mobile LTE Fallback Bands",
+                specifiers = arrayOf(lteHomeUs),
+                maxSearchSec = 60,
+                earlyAdvanceAfterSec = 16,
                 onCompleteId = null,
                 onErrorId = null
             )

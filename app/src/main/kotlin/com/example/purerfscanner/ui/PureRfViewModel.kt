@@ -82,7 +82,10 @@ fun groupAndSortAntennae(
                 it.raw.connectionRole != ConnectionRole.NEIGHBOR || it.raw.isRegistered
             } || (group in subscriptionConnectedGroups)
             val strongestDbm = sortedCells.mapNotNull { it.raw.primaryDbm }.maxOrNull()
-            val connectedDbm = sortedCells.firstOrNull {
+            val primaryServingDbm = sortedCells.firstOrNull {
+                it.raw.connectionRole == ConnectionRole.PRIMARY_SERVING && it.raw.primaryDbm != null
+            }?.raw?.primaryDbm
+            val connectedDbm = primaryServingDbm ?: sortedCells.firstOrNull {
                 (it.raw.connectionRole != ConnectionRole.NEIGHBOR || it.raw.isRegistered) &&
                     it.raw.primaryDbm != null
             }?.raw?.primaryDbm
@@ -464,7 +467,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     fun buildPlainTextReport(): String {
         val s = _uiState.value
         return buildString {
-            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.14) ===")
+            appendLine("=== Pure-RF Infrastructure & Android NTN Scanner Report (v2.7.15) ===")
             appendLine("Timestamp: ${s.lastScanTimeFormatted} | Sweep #${s.scanCount} | Mode: ${if (s.demoModeEnabled) "DEMO" else "ON-DEMAND SWEEP"}")
             appendLine("INTERNET Permission Present: ${s.securityAudit.hasInternetPermission} | GPS Fix Calls: 0")
             appendLine("Cross-SIM Cached Channels: ${s.cacheEntries.size}")

@@ -1243,6 +1243,11 @@ private fun AntennaTelemetryRow(
         "High" -> RfColors.AccentAmber
         else -> RfColors.TextSecondary
     }
+    val isRestricted = SpectrumMath.isRestrictedBand(
+        bandNumber = spec?.bandNumber,
+        primaryPlmn = raw.primaryPlmn,
+        additionalPlmns = raw.additionalPlmns
+    )
     val dbmColor = RfColors.forDbm(raw.primaryDbm)
 
     Column(
@@ -1286,6 +1291,12 @@ private fun AntennaTelemetryRow(
                 TagChip(text = bandLabel, color = carrierColor)
                 if (bandTier != null) {
                     TagChip(text = bandTier, color = bandTierColor)
+                }
+                if (raw.connectionRole == ConnectionRole.PRIMARY_SERVING) {
+                    TagChip(text = "PRIMARY", color = RfColors.AccentMint)
+                }
+                if (isRestricted) {
+                    TagChip(text = "RESTRICTED", color = RfColors.AccentCoral)
                 }
             }
 
