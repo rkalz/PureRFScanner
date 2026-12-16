@@ -60,3 +60,16 @@ This document records the major RF, UI, lifecycle, and Shizuku RIL issues identi
 ### 6. Observed UI Behavior: Phase 5 (`5 · LAA/mmW`) Progress Bar
 - **Observation:** During most sweeps, the `5 · LAA/mmW` bar rarely turns mint green while sweeping.
 - **Reason:** When no 5 GHz LTE-LAA (`B46`) or FR2 mmWave (`n261/n260/n258`) cells are in range, the modem completes all Phase 5 stages in ~60 ms total—faster than the ViewModel's `1,500 ms` poll interval—jumping directly from Phase 4 to sweep completion.
+
+---
+
+### 7. RIL Trace Diagnostics & Cleared-State Partial Data
+- **Benign `IgnMsg` Entries After `StepAdv`:** In Sweeps #36–#37, the RIL trace logged `IgnMsg(what=1/3, id=...!=act=-1)` immediately after `StepAdv[LTE_B41](12s)`. When `earlyAdvanceAfterSec` stops a stage early at 12s and resets `activeScanId = INVALID_SCAN_ID (-1)`, late `CALLBACK_SCAN_RESULTS (1)` and `CALLBACK_SCAN_COMPLETE (3)` IPC messages still arriving from the modem are safely discarded and recorded as `IgnMsg` rather than leaking into the next stage.
+- **Cleared-State `n41` + `Uncertain` `n66` Entries:** Hitting **Clear** purges cached RIL SIB1 discoveries and falls back to live `getAllCellInfo()`, which omits `mcc`/`mnc` on secondary `n66` carriers until a new RIL `NetworkScan` decodes SIB1—the direct motivation for the `v2.7.27` primary-network assumption.
+
+---
+
+### 8. Build, Git & Remote-Tooling Gotchas
+- **Gradle Requires Network Permission Even Offline:** Local Gradle builds fail with `Operation not permitted` when `RequiresNetworkAccess` is `false`, even with `--offline`, because Gradle's daemon/worker processes bind loopback sockets.
+- **macOS Keychain `git push` Error:** Running `git push` from the sandboxed tool environment fails with `osxkeychain` error `-50`; commits are recorded locally and pushed from Terminal (`git push origin main`).
+- **Mobile Network-Prompt Session Drop:** Responding to a `RequiresNetworkAccess: true` permission prompt on mobile closed the remote Mac tool session mid-call (`REMOTE_TOOL_EXECUTION_ERROR`) before it automatically re-established on subsequent turns.
