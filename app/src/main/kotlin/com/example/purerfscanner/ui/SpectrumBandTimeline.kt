@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -28,6 +29,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +42,16 @@ import com.example.purerfscanner.shizuku.RilStage
 import kotlin.math.ln
 
 private data class SpectrumTick(val mhz: Double, val label: String)
+
+internal data class SpectrumTierSection(
+    val label: String,
+    val startFrac: Float,
+    val endFrac: Float,
+    val shadedBackdrop: Boolean
+) {
+    val widthFrac: Float
+        get() = endFrac - startFrac
+}
 
 internal data class SweepWindow(
     val startFrac: Float,
@@ -80,6 +92,8 @@ private val SPECTRUM_TICKS = listOf(
 private val MIN_LOG_MHZ = ln(580.0)
 private val MAX_LOG_MHZ = ln(42000.0)
 
+private const val LOW_MID_BOUNDARY_MHZ = 1000.0
+private const val MID_HI_BOUNDARY_MHZ = 24000.0
 private const val MIN_AXIS_FRAC = 0.015f
 private const val MAX_AXIS_FRAC = 0.985f
 private const val DEFAULT_MIN_SWEEP_WINDOW_FRAC = 0.055f
@@ -90,6 +104,16 @@ internal fun freqToXFraction(mhz: Double): Float =
     ((ln(mhz.coerceIn(580.0, 42000.0)) - MIN_LOG_MHZ) / (MAX_LOG_MHZ - MIN_LOG_MHZ))
         .toFloat()
         .coerceIn(0.02f, 0.98f)
+
+internal fun buildSpectrumTierSections(): List<SpectrumTierSection> {
+    val lowEnd = freqToXFraction(LOW_MID_BOUNDARY_MHZ)
+    val midEnd = freqToXFraction(MID_HI_BOUNDARY_MHZ)
+    return listOf(
+        SpectrumTierSection(label = "LOW", startFrac = 0f, endFrac = lowEnd, shadedBackdrop = true),
+        SpectrumTierSection(label = "MID", startFrac = lowEnd, endFrac = midEnd, shadedBackdrop = false),
+        SpectrumTierSection(label = "HI", startFrac = midEnd, endFrac = 1f, shadedBackdrop = true)
+    )
+}
 
 /**
  * Converts active 3GPP downlink MHz intervals into one or more logarithmic x-axis sweep windows.
@@ -210,6 +234,7 @@ internal fun SpectrumBandTimeline(
         }
     }
 
+    val tierSections = remember { buildSpectrumTierSections() }
     val plottedPoints = remember(cells) { buildPlottedCellPins(cells) }
 
     Column(
@@ -221,111 +246,166 @@ internal fun SpectrumBandTimeline(
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
-        Canvas(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(42.dp)
+                .height(46.dp)
         ) {
-            val w = size.width
-            val baselineY = size.height - 4.dp.toPx()
-
-            drawLine(
-                color = RfColors.BorderHairline,
-                start = Offset(0f, baselineY),
-                end = Offset(w, baselineY),
-                strokeWidth = 1.dp.toPx()
-            )
-            for (tick in SPECTRUM_TICKS) {
-                val x = freqToXFraction(tick.mhz) * w
-                drawLine(
-                    color = RfColors.BorderHairline.copy(alpha = 0.6f),
-                    start = Offset(x, 4.dp.toPx()),
-                    end = Offset(x, baselineY),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-
-            if (isSweeping) {
-                for (win in sweepWindows) {
-                    val x0 = win.startFrac * w
-                    val x1 = win.endFrac * w
-                    val winW = (x1 - x0).coerceAtLeast(2f)
-
-                    drawRect(
-                        color = RfColors.AccentMint.copy(alpha = 0.075f),
-                        topLeft = Offset(x0, 0f),
-                        size = Size(winW, baselineY)
-                    )
-                    drawLine(
-                        color = RfColors.AccentMint.copy(alpha = 0.55f),
-                        start = Offset(x0, baselineY),
-                        end = Offset(x1, baselineY),
-                        strokeWidth = 1.5.dp.toPx()
-                    )
-
-                    val cx = x0 + cursorFrac * winW
-                    val glowHalf = (winW * 0.45f).coerceIn(8.dp.toPx(), 20.dp.toPx())
-                    val glowLeft = (cx - glowHalf).coerceAtLeast(x0)
-                    val glowRight = (cx + glowHalf).coerceAtMost(x1)
-                    if (glowRight > glowLeft) {
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(
-                                    Color.Transparent,
-                                    RfColors.AccentMint.copy(alpha = 0.30f),
-                                    Color.Transparent
-                                ),
-                                startX = cx - glowHalf,
-                                endX = cx + glowHalf
-                            ),
-                            topLeft = Offset(glowLeft, 0f),
-                            size = Size(glowRight - glowLeft, baselineY)
+            // Transparent LOW / MID / HI band-tier watermark sections behind sweep bars and pins
+            Row(
+                modifier = Modifier
+                    .matchParentSize()
+                    .padding(bottom = 4.dp)
+            ) {
+                for (section in tierSections) {
+                    Box(
+                        modifier = Modifier
+                            .weight(section.widthFrac)
+                            .height(42.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = section.label,
+                            color = RfColors.TextPrimary.copy(alpha = 0.19f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            fontFamily = FontFamily.Monospace,
+                            letterSpacing = 0.9.sp,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
-                    drawLine(
-                        color = RfColors.AccentMint,
-                        start = Offset(cx, 0f),
-                        end = Offset(cx, baselineY),
-                        strokeWidth = 1.5.dp.toPx()
-                    )
                 }
             }
 
-            for (pin in plottedPoints) {
-                val x = pin.xFrac * w
-                val topY = baselineY - (baselineY - 6.dp.toPx()) * pin.strengthFrac
-                val tip = Offset(x, topY)
-                drawLine(
-                    color = if (pin.isConnected) pin.lineColor else pin.lineColor.copy(alpha = 0.82f),
-                    start = Offset(x, baselineY),
-                    end = tip,
-                    strokeWidth = (if (pin.isConnected) 2.8.dp else 2.4.dp).toPx()
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val baselineY = size.height - 4.dp.toPx()
+                val dividerDash = PathEffect.dashPathEffect(
+                    floatArrayOf(3.dp.toPx(), 2.5.dp.toPx()),
+                    0f
                 )
-                when (pin.role) {
-                    PinRole.PRIMARY_SERVING -> {
-                        // PCell: solid green diamond with dark collar
-                        drawDiamond(center = tip, radiusPx = 5.6.dp.toPx(), color = RfColors.BgDeep)
-                        drawDiamond(center = tip, radiusPx = 4.4.dp.toPx(), color = RfColors.AccentMint)
-                    }
-                    PinRole.SECONDARY_SERVING -> {
-                        // SCell (CA / EN-DC / NR-DC): solid green circle with dark collar
-                        drawCircle(
-                            color = RfColors.BgDeep,
-                            radius = 4.6.dp.toPx(),
-                            center = tip
+
+                for (section in tierSections) {
+                    if (section.shadedBackdrop) {
+                        val sx = section.startFrac * w
+                        val sw = section.widthFrac * w
+                        drawRect(
+                            color = Color.White.copy(alpha = 0.022f),
+                            topLeft = Offset(sx, 0f),
+                            size = Size(sw, baselineY)
                         )
-                        drawCircle(
+                    }
+                    if (section.startFrac > 0f) {
+                        val bx = section.startFrac * w
+                        drawLine(
+                            color = RfColors.BorderStrong.copy(alpha = 0.65f),
+                            start = Offset(bx, 1.dp.toPx()),
+                            end = Offset(bx, baselineY),
+                            strokeWidth = 1.dp.toPx(),
+                            pathEffect = dividerDash
+                        )
+                    }
+                }
+
+                drawLine(
+                    color = RfColors.BorderHairline,
+                    start = Offset(0f, baselineY),
+                    end = Offset(w, baselineY),
+                    strokeWidth = 1.dp.toPx()
+                )
+                for (tick in SPECTRUM_TICKS) {
+                    val x = freqToXFraction(tick.mhz) * w
+                    drawLine(
+                        color = RfColors.BorderHairline.copy(alpha = 0.42f),
+                        start = Offset(x, baselineY - 7.dp.toPx()),
+                        end = Offset(x, baselineY),
+                        strokeWidth = 1.dp.toPx()
+                    )
+                }
+
+                if (isSweeping) {
+                    for (win in sweepWindows) {
+                        val x0 = win.startFrac * w
+                        val x1 = win.endFrac * w
+                        val winW = (x1 - x0).coerceAtLeast(2f)
+
+                        drawRect(
+                            color = RfColors.AccentMint.copy(alpha = 0.075f),
+                            topLeft = Offset(x0, 0f),
+                            size = Size(winW, baselineY)
+                        )
+                        drawLine(
+                            color = RfColors.AccentMint.copy(alpha = 0.55f),
+                            start = Offset(x0, baselineY),
+                            end = Offset(x1, baselineY),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+
+                        val cx = x0 + cursorFrac * winW
+                        val glowHalf = (winW * 0.45f).coerceIn(8.dp.toPx(), 20.dp.toPx())
+                        val glowLeft = (cx - glowHalf).coerceAtLeast(x0)
+                        val glowRight = (cx + glowHalf).coerceAtMost(x1)
+                        if (glowRight > glowLeft) {
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        RfColors.AccentMint.copy(alpha = 0.30f),
+                                        Color.Transparent
+                                    ),
+                                    startX = cx - glowHalf,
+                                    endX = cx + glowHalf
+                                ),
+                                topLeft = Offset(glowLeft, 0f),
+                                size = Size(glowRight - glowLeft, baselineY)
+                            )
+                        }
+                        drawLine(
                             color = RfColors.AccentMint,
-                            radius = 3.5.dp.toPx(),
-                            center = tip
+                            start = Offset(cx, 0f),
+                            end = Offset(cx, baselineY),
+                            strokeWidth = 1.5.dp.toPx()
                         )
                     }
-                    PinRole.NEIGHBOR -> {
-                        drawCircle(
-                            color = pin.lineColor,
-                            radius = 2.7.dp.toPx(),
-                            center = tip
-                        )
+                }
+
+                for (pin in plottedPoints) {
+                    val x = pin.xFrac * w
+                    val topY = baselineY - (baselineY - 6.dp.toPx()) * pin.strengthFrac
+                    val tip = Offset(x, topY)
+                    drawLine(
+                        color = if (pin.isConnected) pin.lineColor else pin.lineColor.copy(alpha = 0.82f),
+                        start = Offset(x, baselineY),
+                        end = tip,
+                        strokeWidth = (if (pin.isConnected) 2.8.dp else 2.4.dp).toPx()
+                    )
+                    when (pin.role) {
+                        PinRole.PRIMARY_SERVING -> {
+                            // PCell: solid green diamond with dark collar
+                            drawDiamond(center = tip, radiusPx = 5.6.dp.toPx(), color = RfColors.BgDeep)
+                            drawDiamond(center = tip, radiusPx = 4.4.dp.toPx(), color = RfColors.AccentMint)
+                        }
+                        PinRole.SECONDARY_SERVING -> {
+                            // SCell (CA / EN-DC / NR-DC): solid green circle with dark collar
+                            drawCircle(
+                                color = RfColors.BgDeep,
+                                radius = 4.6.dp.toPx(),
+                                center = tip
+                            )
+                            drawCircle(
+                                color = RfColors.AccentMint,
+                                radius = 3.5.dp.toPx(),
+                                center = tip
+                            )
+                        }
+                        PinRole.NEIGHBOR -> {
+                            drawCircle(
+                                color = pin.lineColor,
+                                radius = 2.7.dp.toPx(),
+                                center = tip
+                            )
+                        }
                     }
                 }
             }

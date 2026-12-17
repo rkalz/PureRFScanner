@@ -688,5 +688,45 @@ class PureRfPipelineTest {
         val n71Excl = engine.inferSingleCell(sampleObs(rat = RatType.NR, arfcn = 126400))
         assertFalse(n71Excl.reasoning.contains("(Block"))
         assertFalse(n71Excl.reasoning.contains("->"))
+
+        // Transparent LOW / MID / HI spectrum timeline sections partition [0, 1] at 1 GHz and 24 GHz
+        val sections = com.example.purerfscanner.ui.buildSpectrumTierSections()
+        assertEquals(listOf("LOW", "MID", "HI"), sections.map { it.label })
+        assertEquals(0f, sections[0].startFrac, 1e-5f)
+        assertEquals(1f, sections[2].endFrac, 1e-5f)
+        assertEquals(1.0, sections.sumOf { it.widthFrac.toDouble() }, 1e-5)
+        assertTrue(com.example.purerfscanner.ui.freqToXFraction(751.0) in sections[0].startFrac..sections[0].endFrac)
+        assertTrue(com.example.purerfscanner.ui.freqToXFraction(2540.0) in sections[1].startFrac..sections[1].endFrac)
+        assertTrue(com.example.purerfscanner.ui.freqToXFraction(28000.0) in sections[2].startFrac..sections[2].endFrac)
+
+        // Broadcast MVNO / Cable CBRS PLMNs preserve MVNO owner names and merge RIL additionalPlmns onto live cells
+        assertEquals("313-380 (Spectrum Mobile)", PlmnRegistry.formatWithOwner("313-380"))
+        assertEquals("312-590 (Xfinity Mobile)", PlmnRegistry.formatWithOwner("312-590"))
+        assertEquals("312-580 (Google Fi)", PlmnRegistry.formatWithOwner("312-580"))
+        assertEquals("313-390 (Optimum Mobile)", PlmnRegistry.formatWithOwner("313-390"))
+        assertEquals("314-990 (Mint Mobile)", PlmnRegistry.formatWithOwner("314-990", "Mint Mobile"))
+        assertEquals(CarrierGroup.TMOBILE, PlmnRegistry.resolve("314-990", "Mint Mobile")?.group)
+
+        val liveServingNoExtra = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING,
+            regNetPlmn = "310-260", mcc = "310", mnc = "260", arfcn = 519000, pci = 509, dbm = -79
+        )
+        val rilSameSectorWithMvno = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            mcc = "310", mnc = "260", additionalPlmns = listOf("312-580", "313-390"),
+            arfcn = 519000, pci = 509, dbm = -80, fromRil = true
+        )
+        val fusedMvno = ObservationFusion.fuseAndResolve(
+            subscriptions = listOf(SimSubscriptionSnapshot(1, 0, "T-Mobile", "310-260", "310-260", "T-Mobile", "5G SA")),
+            liveObservations = listOf(liveServingNoExtra),
+            rilObservations = listOf(rilSameSectorWithMvno),
+            operatorObservations = emptyList(),
+            physicalChannels = emptyList(),
+            engine = engine,
+            scannedAtEpochMs = 1_700_000_000_000L
+        ).single()
+        assertEquals(listOf("312-580", "313-390"), fusedMvno.inference.mocnPlmns)
+        assertTrue(fusedMvno.inference.reasoning.contains("312-580 (Google Fi)"))
+        assertTrue(fusedMvno.inference.reasoning.contains("313-390 (Optimum Mobile)"))
     }
 }

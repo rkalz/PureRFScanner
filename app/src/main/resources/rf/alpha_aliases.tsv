@@ -1,7 +1,11 @@
-# Operator Alpha Branding Filters & Physical RAN Aliases
+# Operator Alpha Branding & MVNO Host RAN Matchers
 # Format: kind <TAB> carrierGroup <TAB> tokensCsv
+# MVNO_HOST maps uncataloged MVNO PLMNs to their underlying host RAN group while preserving the MVNO brand as plmnOwner.
 
-IGNORE_MVNO	UNKNOWN	Google Fi,Project Fi,FirstNet,Boost,Mint,Visible,Xfinity,Spectrum,Cricket,Metro,TracFone,Straight Talk,Consumer Cellular,US Mobile,Helium,Ting,Ultra
+MVNO_HOST	VERIZON	Visible,Xfinity,Spectrum,Cox Mobile,TracFone,Straight Talk,Total Wireless,Twigby
+MVNO_HOST	ATT	FirstNet,Cricket,Consumer Cellular,H2O,PureTalk
+MVNO_HOST	TMOBILE	Google Fi,Project Fi,Mint,Metro,Ultra,Ting,Tello,Optimum
+MVNO_HOST	OTHER	Boost,US Mobile,Helium,Red Pocket
 MATCH_GROUP	VERIZON	Verizon
 MATCH_GROUP	ATT	AT&T,ATT
 MATCH_GROUP	TMOBILE	T-Mobile,Sprint,UScellular

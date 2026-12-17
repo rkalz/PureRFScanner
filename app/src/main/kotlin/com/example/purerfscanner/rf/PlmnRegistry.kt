@@ -12,9 +12,10 @@ data class PlmnInfo(
 )
 
 /**
- * Physical Infrastructure-Only PLMN Registry backed by `rf/plmns.tsv` and `rf/alpha_aliases.tsv`.
+ * Physical Infrastructure & MVNO PLMN Registry backed by `rf/plmns.tsv` and `rf/alpha_aliases.tsv`.
  * Maps each PLMN both to the physical RAN operator radiating the signal ([PlmnInfo.operatorName])
- * and to the HNI/PLMN registrant ([PlmnInfo.plmnOwner], e.g. `312-190 (T-Mobile)` on Starlink D2C).
+ * and to the HNI/MVNO registrant ([PlmnInfo.plmnOwner], e.g. `312-190 (T-Mobile)` on Starlink,
+ * `313-380 (Spectrum Mobile)` on Verizon/CBRS, `312-580 (Google Fi)` on T-Mobile).
  */
 object PlmnRegistry {
 
@@ -42,23 +43,23 @@ object PlmnRegistry {
     }
 
     private data class AlphaAliasRules(
-        val ignoredMvnoTokens: List<String>,
+        val mvnoHostMatchers: List<Pair<CarrierGroup, List<String>>>,
         val groupMatchers: List<Pair<CarrierGroup, List<String>>>
     )
 
     private val alphaRules: AlphaAliasRules by lazy {
-        val ignored = mutableListOf<String>()
+        val mvnoHosts = mutableListOf<Pair<CarrierGroup, List<String>>>()
         val matchers = mutableListOf<Pair<CarrierGroup, List<String>>>()
         for (cols in RfResourceTables.readTsv("rf/alpha_aliases.tsv", expectedMinCols = 3)) {
             val kind = cols[0]
+            val group = CarrierGroup.valueOf(cols[1])
             val tokens = cols[2].split(',').map { it.trim() }.filter { it.isNotEmpty() }
-            if (kind == "IGNORE_MVNO") {
-                ignored += tokens
-            } else if (kind == "MATCH_GROUP") {
-                matchers += CarrierGroup.valueOf(cols[1]) to tokens
+            when (kind) {
+                "MVNO_HOST" -> mvnoHosts += group to tokens
+                "MATCH_GROUP" -> matchers += group to tokens
             }
         }
-        AlphaAliasRules(ignored, matchers)
+        AlphaAliasRules(mvnoHosts, matchers)
     }
 
     val canonicalPlmns: Set<String> by lazy {
@@ -103,6 +104,24 @@ object PlmnRegistry {
         }
 
         val cleanAlpha = sanitizeAlpha(fallbackAlpha, norm)
+        if (cleanAlpha != null) {
+            alphaRules.mvnoHostMatchers.firstOrNull { (_, tokens) ->
+                tokens.any { cleanAlpha.contains(it, ignoreCase = true) }
+            }?.let { (hostGroup, _) ->
+                val hostOpName = if (hostGroup.isConcreteOperator && hostGroup != CarrierGroup.OTHER) {
+                    hostGroup.displayName
+                } else {
+                    cleanAlpha
+                }
+                return PlmnInfo(
+                    plmn = norm,
+                    operatorName = hostOpName,
+                    group = hostGroup,
+                    plmnOwner = cleanAlpha
+                )
+            }
+        }
+
         val inferredGroup = if (cleanAlpha == null) {
             CarrierGroup.UNKNOWN
         } else {
@@ -125,7 +144,7 @@ object PlmnRegistry {
     }
 
     /**
-     * Formats a PLMN code alongside its registered owner, e.g. `"312-190 (T-Mobile)"`.
+     * Formats a PLMN code alongside its registered MNO/MVNO owner, e.g. `"313-380 (Spectrum Mobile)"`.
      */
     fun formatWithOwner(rawPlmn: String?, fallbackAlpha: String? = null): String {
         val norm = normalize(rawPlmn) ?: return rawPlmn?.trim().orEmpty()
@@ -146,7 +165,6 @@ object PlmnRegistry {
         val candidate = fallbackAlpha?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         if (candidate.equals("null", ignoreCase = true)) return null
         if (candidate == normPlmn || candidate == normPlmn.replace("-", "")) return null
-        if (alphaRules.ignoredMvnoTokens.any { candidate.contains(it, ignoreCase = true) }) return null
         return candidate
     }
 }

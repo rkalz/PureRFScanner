@@ -1,6 +1,12 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.1`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.2`), why each occurred, and how it was resolved.
+
+---
+
+### 0. Transparent `LOW` / `MID` / `HI` Graph Sections & Broadcast MVNO PLMNs (`v2.9.2`)
+- **Spectrum Tier Sections (`SpectrumBandTimeline`):** Added proportional logarithmic `LOW` (`< 1 GHz`), `MID` (`1–24 GHz`), and `HI` (`24+ GHz` FR2 mmWave) transparent watermark sections and dashed `1 GHz` / `24 GHz` boundary dividers behind active sweep bars and carrier stems/markers.
+- **Broadcast MVNO & Cable CBRS PLMNs (`plmns.tsv`, `alpha_aliases.tsv`, `PlmnRegistry`, `ObservationFusion`, `TelemetryPrimitives`):** Added explicit `plmnOwner` mappings for US MVNOs, Cable CBRS offload networks, and MOCN overlays (`Xfinity Mobile`, `Spectrum Mobile`, `Cox Mobile`, `Google Fi`, `Optimum Mobile`, `Cricket`, `Metro`, `Boost`, `Boost / Dish`, `UScellular`, `Helium Mobile`, `TracFone`, `FirstNet`), replaced `IGNORE_MVNO` stripping with `MVNO_HOST` rules so uncataloged MVNO PLMNs retain their MVNO brand name, and merged RIL-decoded `additionalPlmns` onto live serving cells in `ObservationFusion`.
 
 ---
 

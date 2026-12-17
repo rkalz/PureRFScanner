@@ -1,12 +1,22 @@
-# Physical RAN & Non-Terrestrial Satellite PLMN Catalog
+# Physical RAN, MVNO, Cable CBRS & Non-Terrestrial Satellite PLMN Catalog
 # Format: operatorName <TAB> carrierGroup <TAB> isSatellite <TAB> plmnCsv <TAB> plmnOwner (- = operatorName)
-# Virtual networks and overlays map to the physical RAN operator radiating the signal while preserving PLMN ownership.
+# Virtual networks, cable CBRS nodes, and MOCN overlays map to the physical RAN operator radiating the signal while preserving MVNO / HNI ownership.
 
 Verizon	VERIZON	false	311-480,310-004,310-005,310-006,310-010,310-012,310-013,310-590,310-890,310-910,311-110,311-270,311-271,311-272,311-273,311-274,311-275,311-276,311-277,311-278,311-279,311-280,311-281,311-282,311-283,311-284,311-285,311-286,311-287,311-288,311-289,311-390,311-481,311-482,311-483,311-484,311-485,311-486,311-487,311-488,311-489,312-770,314-680	-
-AT&T	ATT	false	310-410,310-070,310-090,310-150,310-170,310-280,310-380,310-560,310-680,310-950,311-180,314-390,901-44	-
+Verizon	VERIZON	false	312-590,313-460,313-790	Xfinity Mobile
+Verizon	VERIZON	false	313-380,314-020	Spectrum Mobile
+Verizon	VERIZON	false	313-700	Cox Mobile
+Verizon	VERIZON	false	310-990	TracFone
+AT&T	ATT	false	310-410,310-070,310-090,310-170,310-280,310-380,310-560,310-680,310-950,311-180,314-390,901-44	-
 AT&T	ATT	false	313-100,312-670,313-110,313-120,313-130,313-140	FirstNet
-AT&T	ATT	false	313-340,311-960,312-680	Dish
-T-Mobile	TMOBILE	false	310-260,310-160,310-200,310-210,310-220,310-230,310-240,310-250,310-270,310-310,310-490,310-580,310-660,310-800,311-882,312-250,310-026,310-120,311-490,311-870,311-880,312-530,311-580,311-581,311-582,311-583,311-584,311-585,311-586,311-587,311-588,311-589,310-730,311-220,311-221,311-222,311-223,311-224,311-225	-
+AT&T	ATT	false	313-340,311-960,312-680	Boost / Dish
+AT&T	ATT	false	310-150,310-016	Cricket
+T-Mobile	TMOBILE	false	310-260,310-160,310-200,310-210,310-220,310-230,310-240,310-250,310-270,310-310,310-490,310-580,310-660,310-800,311-882,312-250,310-026,310-120,311-490,311-880,312-530	-
+T-Mobile	TMOBILE	false	312-580	Google Fi
+T-Mobile	TMOBILE	false	313-020,313-390	Optimum Mobile
+T-Mobile	TMOBILE	false	311-660	Metro
+T-Mobile	TMOBILE	false	311-870	Boost
+T-Mobile	TMOBILE	false	311-580,311-581,311-582,311-583,311-584,311-585,311-586,311-587,311-588,311-589,310-730,311-220,311-221,311-222,311-223,311-224,311-225	UScellular
 
 # Non-Terrestrial Network (NTN) Satellite Operators
 Starlink	STARLINK	true	310-830,312-190	T-Mobile
@@ -20,8 +30,10 @@ Thuraya NTN	OTHER	true	901-06	Thuraya
 EchoStar Mobile MSS	OTHER	true	901-50	EchoStar
 OneWeb LEO	OTHER	true	901-60	OneWeb
 
-# Shared & Regional Terrestrial MNOs
+# Shared CBRS, Neutral-Host & Regional MNOs
 CBRS Shared (OnGo)	CBRS_SHARED	false	315-010	CBRS OnGo
+CBRS Shared (OnGo)	CBRS_SHARED	false	314-030	Helium Mobile
+CBRS Shared (OnGo)	CBRS_SHARED	false	313-500	Neutral-Host DAS
 C Spire	OTHER	false	311-230	-
 GCI Alaska	OTHER	false	311-370	-
 Commnet	OTHER	false	311-040,310-040	-
