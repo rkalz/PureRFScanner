@@ -3,99 +3,99 @@
 # Format: ratScope <TAB> bandMatch <TAB> minMhz <TAB> maxMhz <TAB> minArfcn <TAB> fallbackBand <TAB> labelOverride <TAB> subBlockLabel <TAB> subBlockCode <TAB> stdRef <TAB> exclusiveGroup <TAB> sharedGroupsCsv <TAB> note
 
 # --- Tier 3: Exclusive Single-Operator Terrestrial & NTN Allocations ---
-LTE	13	0.0	99999.0	0	13	B13	700 MHz Upper C Block	700_UPPER_C	3GPP TS 36.101	VERIZON	-	700 MHz Upper C (746–756 MHz, Verizon exclusive).
-NR	13	0.0	99999.0	0	13	n13	700 MHz Upper C Block	700_UPPER_C	3GPP TS 38.104	VERIZON	-	700 MHz Upper C (746–756 MHz, Verizon exclusive).
-NR	*	746.0	756.0	0	13	n13	700 MHz Upper C Block	700_UPPER_C	3GPP TS 38.104	VERIZON	-	700 MHz Upper C (746–756 MHz, Verizon exclusive).
+LTE	13	0.0	99999.0	0	13	B13	700 MHz Upper C Block	700_UPPER_C	3GPP TS 36.101	VERIZON	-	Exclusive 700 MHz Upper C Block (746–756 MHz) licensed nationwide to Verizon.
+NR	13	0.0	99999.0	0	13	n13	700 MHz Upper C Block	700_UPPER_C	3GPP TS 38.104	VERIZON	-	Exclusive 700 MHz Upper C Block (746–756 MHz) licensed nationwide to Verizon.
+NR	*	746.0	756.0	0	13	n13	700 MHz Upper C Block	700_UPPER_C	3GPP TS 38.104	VERIZON	-	Exclusive 700 MHz Upper C Block (746–756 MHz) licensed nationwide to Verizon.
 
-LTE	14	0.0	99999.0	0	14	B14	700 MHz Public-Safety Block D	700_B14_D	3GPP TS 36.101	ATT	-	700 MHz Band 14 (758–768 MHz, AT&T exclusive).
-NR	14	0.0	99999.0	0	14	n14	700 MHz Public-Safety Block D	700_B14_D	3GPP TS 38.104	ATT	-	700 MHz n14 (758–768 MHz, AT&T exclusive).
-NR	!28	758.0	768.0	0	14	n14	700 MHz Public-Safety Block D	700_B14_D	3GPP TS 38.104	ATT	-	700 MHz n14 (758–768 MHz, AT&T exclusive).
+LTE	14	0.0	99999.0	0	14	B14	700 MHz Public-Safety Block D	700_B14_D	3GPP TS 36.101	ATT	-	Exclusive 700 MHz FirstNet Band 14 (758–768 MHz) operated nationwide by AT&T.
+NR	14	0.0	99999.0	0	14	n14	700 MHz Public-Safety Block D	700_B14_D	3GPP TS 38.104	ATT	-	Exclusive 700 MHz FirstNet n14 (758–768 MHz) operated nationwide by AT&T.
+NR	!28	758.0	768.0	0	14	n14	700 MHz Public-Safety Block D	700_B14_D	3GPP TS 38.104	ATT	-	Exclusive 700 MHz FirstNet n14 (758–768 MHz) operated nationwide by AT&T.
 
-LTE	17	0.0	99999.0	0	17	B17	700 MHz Lower B+C (B17)	700_LOWER_BC	3GPP TS 36.101	ATT	-	700 MHz Lower B+C (734–746 MHz, AT&T).
+LTE	17	0.0	99999.0	0	17	B17	700 MHz Lower B+C (B17)	700_LOWER_BC	3GPP TS 36.101	ATT	-	700 MHz Lower Blocks B+C (Band 17, 734–746 MHz) operated by AT&T.
 
-LTE	12	0.0	733.999	0	12	B12	700 MHz Lower Block A (729–734 MHz)	700_LOWER_A	3GPP TS 36.101	TMOBILE	-	700 MHz Lower A (<734 MHz, T-Mobile exclusive).
-NR	*	729.0	733.999	0	12	n12	700 MHz Lower Block A	700_LOWER_A	3GPP TS 38.104	TMOBILE	-	700 MHz Lower A (<734 MHz, T-Mobile exclusive).
+LTE	12	0.0	733.999	0	12	B12	700 MHz Lower Block A (729–734 MHz)	700_LOWER_A	3GPP TS 36.101	TMOBILE	-	Exclusive 700 MHz Lower Block A (729–734 MHz) licensed to T-Mobile.
+NR	*	729.0	733.999	0	12	n12	700 MHz Lower Block A	700_LOWER_A	3GPP TS 38.104	TMOBILE	-	Exclusive 700 MHz Lower Block A (729–734 MHz) licensed to T-Mobile.
 
-LTE	29	0.0	99999.0	0	29	B29	700 MHz Lower D/E SDL	700_LOWER_DE	3GPP TS 36.101	ATT	-	700 MHz Lower D/E SDL (AT&T exclusive).
-NR	*	717.0	728.0	0	29	n29	700 MHz Lower D/E SDL	700_LOWER_DE	3GPP TS 38.104	ATT	-	700 MHz Lower D/E SDL (AT&T exclusive).
+LTE	29	0.0	99999.0	0	29	B29	700 MHz Lower D/E SDL	700_LOWER_DE	3GPP TS 36.101	ATT	-	Exclusive 700 MHz Lower D/E supplemental downlink operated by AT&T.
+NR	*	717.0	728.0	0	29	n29	700 MHz Lower D/E SDL	700_LOWER_DE	3GPP TS 38.104	ATT	-	Exclusive 700 MHz Lower D/E supplemental downlink operated by AT&T.
 
-LTE	30	0.0	99999.0	0	30	B30	2.3 GHz WCS Blocks A & B	WCS_AB	3GPP TS 36.101	ATT	-	2.3 GHz WCS A/B (2350–2360 MHz, AT&T exclusive).
-NR	30	0.0	99999.0	0	30	n30	2.3 GHz WCS Blocks A & B	WCS_AB	3GPP TS 38.104	ATT	-	2.3 GHz WCS A/B (2350–2360 MHz, AT&T exclusive).
-NR	*	2350.0	2360.0	0	30	n30	2.3 GHz WCS Blocks A & B	WCS_AB	3GPP TS 38.104	ATT	-	2.3 GHz WCS A/B (2350–2360 MHz, AT&T exclusive).
+LTE	30	0.0	99999.0	0	30	B30	2.3 GHz WCS Blocks A & B	WCS_AB	3GPP TS 36.101	ATT	-	Exclusive 2.3 GHz WCS Blocks A & B (2350–2360 MHz) licensed nationwide to AT&T.
+NR	30	0.0	99999.0	0	30	n30	2.3 GHz WCS Blocks A & B	WCS_AB	3GPP TS 38.104	ATT	-	Exclusive 2.3 GHz WCS Blocks A & B (2350–2360 MHz) licensed nationwide to AT&T.
+NR	*	2350.0	2360.0	0	30	n30	2.3 GHz WCS Blocks A & B	WCS_AB	3GPP TS 38.104	ATT	-	Exclusive 2.3 GHz WCS Blocks A & B (2350–2360 MHz) licensed nationwide to AT&T.
 
-LTE	53	0.0	99999.0	0	53	B53	2.48 GHz S-Band TDD (2483.5–2495 MHz)	GLOBALSTAR_S	3GPP TS 36.101	GLOBALSTAR	-	2.48 GHz S-Band (Globalstar exclusive).
-NR	254	0.0	99999.0	0	254	n254 NTN	2.48 GHz S-Band (Globalstar n53 / n254)	GLOBALSTAR_S	3GPP TS 38.101-5	GLOBALSTAR	-	2.48 GHz S-Band MSS NTN (Globalstar exclusive).
-NR	53	0.0	99999.0	0	53	n53	2.48 GHz S-Band (Globalstar n53 / n254)	GLOBALSTAR_S	3GPP TS 38.101-5	GLOBALSTAR	-	2.48 GHz S-Band (Globalstar exclusive).
-NR	*	2483.5	2495.999	0	53	n53	2.48 GHz S-Band (Globalstar n53 / n254)	GLOBALSTAR_S	3GPP TS 38.101-5	GLOBALSTAR	-	2.48 GHz S-Band (Globalstar exclusive).
+LTE	53	0.0	99999.0	0	53	B53	2.48 GHz S-Band TDD (2483.5–2495 MHz)	GLOBALSTAR_S	3GPP TS 36.101	GLOBALSTAR	-	Exclusive 2.48 GHz S-Band licensed to Globalstar.
+NR	254	0.0	99999.0	0	254	n254 NTN	2.48 GHz S-Band (Globalstar n53 / n254)	GLOBALSTAR_S	3GPP TS 38.101-5	GLOBALSTAR	-	Exclusive 2.48 GHz S-Band MSS satellite spectrum licensed to Globalstar.
+NR	53	0.0	99999.0	0	53	n53	2.48 GHz S-Band (Globalstar n53 / n254)	GLOBALSTAR_S	3GPP TS 38.101-5	GLOBALSTAR	-	Exclusive 2.48 GHz S-Band licensed to Globalstar.
+NR	*	2483.5	2495.999	0	53	n53	2.48 GHz S-Band (Globalstar n53 / n254)	GLOBALSTAR_S	3GPP TS 38.101-5	GLOBALSTAR	-	Exclusive 2.48 GHz S-Band licensed to Globalstar.
 
-LTE	41	0.0	99999.0	0	41	B41	2.5 GHz BRS / EBS TDD	BRS_2500	3GPP TS 36.101	TMOBILE	-	2.5 GHz BRS/EBS TDD (T-Mobile exclusive).
-NR	41	0.0	99999.0	0	41	n41	2.5 GHz BRS / EBS Ultra Capacity	BRS_2500	3GPP TS 38.104	TMOBILE	-	2.5 GHz BRS/EBS mid-band 5G (T-Mobile exclusive).
-NR	*	2496.0	2690.0	0	41	n41	2.5 GHz BRS / EBS Ultra Capacity	BRS_2500	3GPP TS 38.104	TMOBILE	-	2.5 GHz BRS/EBS mid-band 5G (T-Mobile exclusive).
+LTE	41	0.0	99999.0	0	41	B41	2.5 GHz BRS / EBS TDD	BRS_2500	3GPP TS 36.101	TMOBILE	-	Exclusive 2.5 GHz BRS/EBS TDD spectrum operated nationwide by T-Mobile.
+NR	41	0.0	99999.0	0	41	n41	2.5 GHz BRS / EBS Ultra Capacity	BRS_2500	3GPP TS 38.104	TMOBILE	-	Exclusive 2.5 GHz BRS/EBS mid-band 5G spectrum operated nationwide by T-Mobile.
+NR	*	2496.0	2690.0	0	41	n41	2.5 GHz BRS / EBS Ultra Capacity	BRS_2500	3GPP TS 38.104	TMOBILE	-	Exclusive 2.5 GHz BRS/EBS mid-band 5G spectrum operated nationwide by T-Mobile.
 
-NR	*	3450.0	3549.999	0	77	n77	{DOD_3450_LABEL}	DOD_3450_{DOD_LETTER}	3GPP TS 38.104	ATT	-	3.45 GHz n77 DoD (AT&T nationwide exclusive).
-ANY	*	3450.0	3549.999	0	77	-	{DOD_3450_LABEL}	DOD_3450_{DOD_LETTER}	-	ATT	-	3.45 GHz DoD (AT&T nationwide exclusive).
+NR	*	3450.0	3549.999	0	77	n77	{DOD_3450_LABEL}	DOD_3450_{DOD_LETTER}	3GPP TS 38.104	ATT	-	Exclusive 3.45 GHz n77 DoD spectrum (3450–3550 MHz) operated nationwide by AT&T.
+ANY	*	3450.0	3549.999	0	77	-	{DOD_3450_LABEL}	DOD_3450_{DOD_LETTER}	-	ATT	-	Exclusive 3.45 GHz DoD spectrum (3450–3550 MHz) operated nationwide by AT&T.
 
-LTE	71	0.0	99999.0	0	71	B71	600 MHz {FCC_600_BLOCK}	600_B71	3GPP TS 36.101	TMOBILE	-	600 MHz B71 ({FCC_600_BLOCK}, T-Mobile active RAN).
-NR	71	0.0	99999.0	0	71	n71	600 MHz {FCC_600_BLOCK}	600_N71	3GPP TS 38.104	TMOBILE	-	600 MHz n71 ({FCC_600_BLOCK}, T-Mobile active 5G).
-NR	*	617.0	652.0	0	71	n71	600 MHz {FCC_600_BLOCK}	600_N71	3GPP TS 38.104	TMOBILE	-	600 MHz n71 ({FCC_600_BLOCK}, T-Mobile active 5G).
+LTE	71	0.0	99999.0	0	71	B71	600 MHz {FCC_600_BLOCK}	600_B71	3GPP TS 36.101	TMOBILE	-	Exclusive 600 MHz B71 {FCC_600_BLOCK} spectrum operated by T-Mobile.
+NR	71	0.0	99999.0	0	71	n71	600 MHz {FCC_600_BLOCK}	600_N71	3GPP TS 38.104	TMOBILE	-	Exclusive 600 MHz n71 {FCC_600_BLOCK} 5G spectrum operated by T-Mobile.
+NR	*	617.0	652.0	0	71	n71	600 MHz {FCC_600_BLOCK}	600_N71	3GPP TS 38.104	TMOBILE	-	Exclusive 600 MHz n71 {FCC_600_BLOCK} 5G spectrum operated by T-Mobile.
 
-LTE	255	0.0	99999.0	0	255	B255 NTN	1.5 GHz L-Band MSS IoT-NTN	NTN_L_BAND	3GPP TS 36.102	SKYLO	-	1.5 GHz L-Band NB-IoT NTN (Skylo).
-NR	255	0.0	99999.0	0	255	n255 NTN	1.5 GHz L-Band MSS Satellite (3GPP n255)	NTN_L_BAND	3GPP TS 38.101-5	SKYLO	-	1.5 GHz L-Band NTN (Skylo).
-NR	*	1525.0	1559.0	0	255	n255 NTN	1.5 GHz L-Band MSS Satellite (3GPP n255)	NTN_L_BAND	3GPP TS 38.101-5	SKYLO	-	1.5 GHz L-Band NTN (Skylo).
+LTE	255	0.0	99999.0	0	255	B255 NTN	1.5 GHz L-Band MSS IoT-NTN	NTN_L_BAND	3GPP TS 36.102	SKYLO	-	1.5 GHz L-Band NB-IoT satellite spectrum operated by Skylo NTN.
+NR	255	0.0	99999.0	0	255	n255 NTN	1.5 GHz L-Band MSS Satellite (3GPP n255)	NTN_L_BAND	3GPP TS 38.101-5	SKYLO	-	1.5 GHz L-Band MSS satellite spectrum operated by Skylo NTN.
+NR	*	1525.0	1559.0	0	255	n255 NTN	1.5 GHz L-Band MSS Satellite (3GPP n255)	NTN_L_BAND	3GPP TS 38.101-5	SKYLO	-	1.5 GHz L-Band MSS satellite spectrum operated by Skylo NTN.
 
-LTE	256	0.0	99999.0	0	256	B256 NTN	2 GHz S-Band MSS NTN	NTN_S_BAND	3GPP TS 36.102	-	SKYLO,ELVEO	2 GHz S-Band NTN (Skylo / Elveo Mobile).
-LTE	23	0.0	99999.0	228000	23	B23 NTN	2 GHz S-Band MSS NTN	NTN_S_BAND	3GPP TS 36.102	-	SKYLO,ELVEO	2 GHz S-Band NTN (Skylo / Elveo Mobile).
-NR	256	0.0	99999.0	0	256	n256 NTN	2 GHz S-Band MSS Satellite (3GPP n256)	NTN_S_BAND	3GPP TS 38.101-5	ELVEO	ELVEO,SKYLO,STARLINK	2 GHz S-Band NTN (Elveo Mobile / Starlink AWS-4).
+LTE	256	0.0	99999.0	0	256	B256 NTN	2 GHz S-Band MSS NTN	NTN_S_BAND	3GPP TS 36.102	-	SKYLO,ELVEO	Shared 2 GHz S-Band MSS satellite spectrum (Skylo NTN or Elveo Mobile).
+LTE	23	0.0	99999.0	228000	23	B23 NTN	2 GHz S-Band MSS NTN	NTN_S_BAND	3GPP TS 36.102	-	SKYLO,ELVEO	Shared 2 GHz S-Band MSS satellite spectrum (Skylo NTN or Elveo Mobile).
+NR	256	0.0	99999.0	0	256	n256 NTN	2 GHz S-Band MSS Satellite (3GPP n256)	NTN_S_BAND	3GPP TS 38.101-5	ELVEO	ELVEO,SKYLO,STARLINK	2 GHz S-Band MSS satellite spectrum (Elveo Mobile / Starlink AWS-4).
 
-NR	70	0.0	99999.0	0	70	n70	{N70_BLOCK}	N70_AWS4	3GPP TS 38.104	STARLINK	-	Band n70 AWS-4 / H-Block (Starlink NR_NTN).
-NR	*	1995.0	2020.0	0	70	n70	{N70_BLOCK}	N70_AWS4	3GPP TS 38.104	STARLINK	-	Band n70 AWS-4 / H-Block (Starlink NR_NTN).
+NR	70	0.0	99999.0	0	70	n70	{N70_BLOCK}	N70_AWS4	3GPP TS 38.104	STARLINK	-	Band n70 AWS-4 / PCS H-Block satellite spectrum operated by Starlink.
+NR	*	1995.0	2020.0	0	70	n70	{N70_BLOCK}	N70_AWS4	3GPP TS 38.104	STARLINK	-	Band n70 AWS-4 / PCS H-Block satellite spectrum operated by Starlink.
 
-LTE	25	1990.0	1995.0	0	25	B25	1900 MHz PCS Block G	PCS_G	3GPP TS 36.101	TMOBILE	-	1900 MHz PCS G-Block (T-Mobile / Starlink D2C).
-NR	*	1990.0	1995.0	0	25	n25	1900 MHz PCS Block G	PCS_G	3GPP TS 38.104	TMOBILE	-	1900 MHz PCS G-Block (T-Mobile / Starlink D2C).
+LTE	25	1990.0	1995.0	0	25	B25	1900 MHz PCS Block G	PCS_G	3GPP TS 36.101	TMOBILE	-	1900 MHz PCS Block G (1990–1995 MHz) licensed to T-Mobile (also leased for Starlink Direct-to-Cell).
+NR	*	1990.0	1995.0	0	25	n25	1900 MHz PCS Block G	PCS_G	3GPP TS 38.104	TMOBILE	-	1900 MHz PCS Block G (1990–1995 MHz) licensed to T-Mobile.
 
-LTE	66,23	2180.0	2200.0	0	66	-	2.1 GHz AWS-4 / MSS S-Band DL	AWS4_DL	3GPP TS 36.101	STARLINK	-	2180–2200 MHz AWS-4 DL (Starlink D2C).
-NR	*	2180.0	2200.0	0	66	n66	2.1 GHz AWS-4 / S-Band Lower DL	AWS4_DL	3GPP TS 38.104	STARLINK	-	2180–2200 MHz AWS-4 DL (Starlink D2C).
+LTE	66,23	2180.0	2200.0	0	66	-	2.1 GHz AWS-4 / MSS S-Band DL	AWS4_DL	3GPP TS 36.101	STARLINK	-	2180–2200 MHz AWS-4 downlink spectrum operated by Starlink Direct-to-Cell.
+NR	*	2180.0	2200.0	0	66	n66	2.1 GHz AWS-4 / S-Band Lower DL	AWS4_DL	3GPP TS 38.104	STARLINK	-	2180–2200 MHz AWS-4 downlink spectrum operated by Starlink Direct-to-Cell.
 
-LTE	26	859.0	868.999	0	26	B26	800 MHz ESMR (Divested)	ESMR_800	3GPP TS 36.101	GRAIN_DIVESTED	-	800 MHz ESMR (divested to Grain Management).
-NR	*	859.0	868.999	0	26	n26	800 MHz ESMR (Divested)	ESMR_800	3GPP TS 38.104	GRAIN_DIVESTED	-	800 MHz ESMR (divested to Grain Management).
+LTE	26	859.0	868.999	0	26	B26	800 MHz ESMR (Divested)	ESMR_800	3GPP TS 36.101	GRAIN_DIVESTED	-	Legacy 800 MHz ESMR Band 26 spectrum divested to Grain Management.
+NR	*	859.0	868.999	0	26	n26	800 MHz ESMR (Divested)	ESMR_800	3GPP TS 38.104	GRAIN_DIVESTED	-	Legacy 800 MHz ESMR n26 spectrum divested to Grain Management.
 
 # --- Shared Multi-Operator Spectrum Allocations ---
-ANY	*	3550.0	3649.999	0	48	-	3.55 GHz CBRS PAL / GAA (3550–3650 MHz)	CBRS_3550	-	-	VERIZON,CBRS_SHARED	3.55 GHz CBRS PAL/GAA (Verizon small cells / OnGo 315-010).
-ANY	*	3650.0	3699.999	0	48	-	3.55 GHz CBRS GAA (3650–3700 MHz)	CBRS_3550	-	-	VERIZON,CBRS_SHARED	3.55 GHz CBRS GAA (Verizon small cells / OnGo 315-010).
+ANY	*	3550.0	3649.999	0	48	-	3.55 GHz CBRS PAL / GAA (3550–3650 MHz)	CBRS_3550	-	-	VERIZON,CBRS_SHARED	Shared 3.55 GHz CBRS PAL/GAA spectrum (Verizon small cells or private OnGo 315-010).
+ANY	*	3650.0	3699.999	0	48	-	3.55 GHz CBRS GAA (3650–3700 MHz)	CBRS_3550	-	-	VERIZON,CBRS_SHARED	Shared 3.55 GHz CBRS GAA spectrum (Verizon small cells or private OnGo 315-010).
 
-ANY	*	3700.0	3759.999	0	77	-	{CBAND_BLOCK}	CBAND_A1_A3	-	-	VERIZON,ATT	C-Band Phase I A1–A3 (3700–3760 MHz, Verizon in 401/406 PEAs).
-ANY	*	3760.0	3799.999	0	77	-	{CBAND_BLOCK}	CBAND_A4_A5	-	-	ATT,VERIZON	C-Band Phase I A4–A5 (3760–3800 MHz, AT&T primary Phase I).
-ANY	*	3800.0	3859.999	0	77	-	{CBAND_BLOCK}	CBAND_B1_B3	-	-	VERIZON,ATT	C-Band Phase II B1–B3 (3800–3860 MHz, Verizon / AT&T).
-ANY	*	3860.0	3980.0	0	77	-	{CBAND_BLOCK}	CBAND_UPPER_BC	-	-	VERIZON,TMOBILE,ATT	Upper C-Band (3860–3980 MHz, Verizon / T-Mobile).
+ANY	*	3700.0	3759.999	0	77	-	{CBAND_BLOCK}	CBAND_A1_A3	-	-	VERIZON,ATT	3.7 GHz C-Band Phase I A1–A3 (3700–3760 MHz), held by Verizon in most US markets.
+ANY	*	3760.0	3799.999	0	77	-	{CBAND_BLOCK}	CBAND_A4_A5	-	-	ATT,VERIZON	3.7 GHz C-Band Phase I A4–A5 (3760–3800 MHz), held by AT&T in most US markets.
+ANY	*	3800.0	3859.999	0	77	-	{CBAND_BLOCK}	CBAND_B1_B3	-	-	VERIZON,ATT	Shared 3.7 GHz C-Band Phase II B1–B3 (3800–3860 MHz) between Verizon and AT&T; SIB1 required to confirm.
+ANY	*	3860.0	3980.0	0	77	-	{CBAND_BLOCK}	CBAND_UPPER_BC	-	-	VERIZON,TMOBILE,ATT	Shared Upper C-Band (3860–3980 MHz) across Verizon, T-Mobile, and AT&T; SIB1 required to confirm.
 
-ANY	*	734.0	739.999	0	12	-	700 MHz Lower Block B (734–740 MHz)	700_LOWER_B	-	-	ATT,TMOBILE	700 MHz Lower B (AT&T paired B+C; T-Mobile in select markets).
-ANY	*	740.0	746.0	0	12	-	700 MHz Lower Block C (740–746 MHz)	700_LOWER_C	-	-	ATT,TMOBILE	700 MHz Lower C (AT&T paired B+C; T-Mobile in select markets).
+ANY	*	734.0	739.999	0	12	-	700 MHz Lower Block B (734–740 MHz)	700_LOWER_B	-	-	ATT,TMOBILE	Shared 700 MHz Lower Block B (AT&T paired B+C in most markets, T-Mobile in select areas).
+ANY	*	740.0	746.0	0	12	-	700 MHz Lower Block C (740–746 MHz)	700_LOWER_C	-	-	ATT,TMOBILE	Shared 700 MHz Lower Block C (AT&T paired B+C in most markets, T-Mobile in select areas).
 
-ANY	*	869.0	879.999	0	5	-	850 MHz CLR Block A (A-Side)	CLR_850_A	-	-	ATT,VERIZON	850 MHz Cellular A-Side (AT&T / Verizon 2-carrier split).
-ANY	*	880.0	889.999	0	5	-	850 MHz CLR Block B (B-Side)	CLR_850_B	-	-	VERIZON,ATT	850 MHz Cellular B-Side (Verizon / AT&T 2-carrier split).
-ANY	*	890.0	891.499	0	5	-	850 MHz CLR Block A (A-Side)	CLR_850_A	-	-	ATT,VERIZON	850 MHz Cellular A-Side (AT&T / Verizon 2-carrier split).
-ANY	*	891.5	894.0	0	5	-	850 MHz CLR Block B (B-Side)	CLR_850_B	-	-	VERIZON,ATT	850 MHz Cellular B-Side (Verizon / AT&T 2-carrier split).
+ANY	*	869.0	879.999	0	5	-	850 MHz CLR Block A (A-Side)	CLR_850_A	-	-	ATT,VERIZON	850 MHz Cellular A-Side license split regionally between AT&T and Verizon.
+ANY	*	880.0	889.999	0	5	-	850 MHz CLR Block B (B-Side)	CLR_850_B	-	-	VERIZON,ATT	850 MHz Cellular B-Side license split regionally between Verizon and AT&T.
+ANY	*	890.0	891.499	0	5	-	850 MHz CLR Block A (A-Side)	CLR_850_A	-	-	ATT,VERIZON	850 MHz Cellular A-Side license split regionally between AT&T and Verizon.
+ANY	*	891.5	894.0	0	5	-	850 MHz CLR Block B (B-Side)	CLR_850_B	-	-	VERIZON,ATT	850 MHz Cellular B-Side license split regionally between Verizon and AT&T.
 
-ANY	*	1930.0	1944.999	0	2	-	1900 MHz PCS Block A (1930–1945 MHz)	PCS_A	-	-	TMOBILE,ATT,VERIZON	1900 MHz PCS Block A (Big-3 shared).
-ANY	*	1945.0	1949.999	0	2	-	1900 MHz PCS Block D (1945–1950 MHz)	PCS_D	-	-	TMOBILE,ATT,VERIZON	1900 MHz PCS Block D (Big-3 shared).
-ANY	*	1950.0	1964.999	0	2	-	1900 MHz PCS Block B (1950–1965 MHz)	PCS_B	-	-	TMOBILE,ATT,VERIZON	1900 MHz PCS Block B (Big-3 shared).
-ANY	*	1965.0	1969.999	0	2	-	1900 MHz PCS Block E (1965–1970 MHz)	PCS_E	-	-	TMOBILE,ATT,VERIZON	1900 MHz PCS Block E (Big-3 shared).
-ANY	*	1970.0	1974.999	0	2	-	1900 MHz PCS Block F (1970–1975 MHz)	PCS_F	-	-	TMOBILE,ATT,VERIZON	1900 MHz PCS Block F (Big-3 shared).
-ANY	*	1975.0	1989.999	0	2	-	1900 MHz PCS Block C (1975–1990 MHz)	PCS_C	-	-	TMOBILE,ATT,VERIZON	1900 MHz PCS Block C (Big-3 shared).
+ANY	*	1930.0	1944.999	0	2	-	1900 MHz PCS Block A (1930–1945 MHz)	PCS_A	-	-	TMOBILE,ATT,VERIZON	Shared 1900 MHz PCS Block A; SIB1 broadcast required to distinguish T-Mobile, AT&T, or Verizon.
+ANY	*	1945.0	1949.999	0	2	-	1900 MHz PCS Block D (1945–1950 MHz)	PCS_D	-	-	TMOBILE,ATT,VERIZON	Shared 1900 MHz PCS Block D; SIB1 broadcast required to distinguish T-Mobile, AT&T, or Verizon.
+ANY	*	1950.0	1964.999	0	2	-	1900 MHz PCS Block B (1950–1965 MHz)	PCS_B	-	-	TMOBILE,ATT,VERIZON	Shared 1900 MHz PCS Block B; SIB1 broadcast required to distinguish T-Mobile, AT&T, or Verizon.
+ANY	*	1965.0	1969.999	0	2	-	1900 MHz PCS Block E (1965–1970 MHz)	PCS_E	-	-	TMOBILE,ATT,VERIZON	Shared 1900 MHz PCS Block E; SIB1 broadcast required to distinguish T-Mobile, AT&T, or Verizon.
+ANY	*	1970.0	1974.999	0	2	-	1900 MHz PCS Block F (1970–1975 MHz)	PCS_F	-	-	TMOBILE,ATT,VERIZON	Shared 1900 MHz PCS Block F; SIB1 broadcast required to distinguish T-Mobile, AT&T, or Verizon.
+ANY	*	1975.0	1989.999	0	2	-	1900 MHz PCS Block C (1975–1990 MHz)	PCS_C	-	-	TMOBILE,ATT,VERIZON	Shared 1900 MHz PCS Block C; SIB1 broadcast required to distinguish T-Mobile, AT&T, or Verizon.
 
-ANY	*	2110.0	2119.999	0	66	-	2.1 GHz AWS-1 Block A	AWS1_A	-	-	TMOBILE,VERIZON,ATT	AWS-1 Block A (2110–2120 MHz, Big-3 shared).
-ANY	*	2120.0	2129.999	0	66	-	2.1 GHz AWS-1 Block B	AWS1_B	-	-	VERIZON,TMOBILE,ATT	AWS-1 Block B (2120–2130 MHz, Big-3 shared).
-ANY	*	2130.0	2134.999	0	66	-	2.1 GHz AWS-1 Block C	AWS1_C	-	-	ATT,VERIZON,TMOBILE	AWS-1 Block C (2130–2135 MHz, Big-3 shared).
-ANY	*	2135.0	2139.999	0	66	-	2.1 GHz AWS-1 Block D	AWS1_D	-	-	TMOBILE,VERIZON,ATT	AWS-1 Block D (2135–2140 MHz, Big-3 shared).
-ANY	*	2140.0	2144.999	0	66	-	2.1 GHz AWS-1 Block E	AWS1_E	-	-	TMOBILE,VERIZON,ATT	AWS-1 Block E (2140–2145 MHz, Big-3 shared).
-ANY	*	2145.0	2154.999	0	66	-	2.1 GHz AWS-1 Block F	AWS1_F	-	-	VERIZON,TMOBILE,ATT	AWS-1 Block F (2145–2155 MHz, Verizon / T-Mobile / AT&T).
-ANY	*	2155.0	2159.999	0	66	-	2.1 GHz AWS-3 Block G	AWS3_G	-	-	VERIZON,TMOBILE,ATT	AWS-3 Block G (2155–2160 MHz, Verizon / T-Mobile / AT&T).
-ANY	*	2160.0	2164.999	0	66	-	2.1 GHz AWS-3 Block H	AWS3_H	-	-	VERIZON,ATT,TMOBILE	AWS-3 Block H (2160–2165 MHz, Big-3 shared).
-ANY	*	2165.0	2169.999	0	66	-	2.1 GHz AWS-3 Block I	AWS3_I	-	-	VERIZON,ATT,TMOBILE	AWS-3 Block I (2165–2170 MHz, Big-3 shared).
-ANY	*	2170.0	2179.999	0	66	-	2.1 GHz AWS-3 Block J	AWS3_J	-	-	ATT,VERIZON,TMOBILE	AWS-3 Block J (2170–2180 MHz, AT&T / Verizon / T-Mobile).
+ANY	*	2110.0	2119.999	0	66	-	2.1 GHz AWS-1 Block A	AWS1_A	-	-	TMOBILE,VERIZON,ATT	Shared 2.1 GHz AWS-1 Block A (2110–2120 MHz); SIB1 required to distinguish T-Mobile, Verizon, or AT&T.
+ANY	*	2120.0	2129.999	0	66	-	2.1 GHz AWS-1 Block B	AWS1_B	-	-	VERIZON,TMOBILE,ATT	Shared 2.1 GHz AWS-1 Block B (2120–2130 MHz); SIB1 required to distinguish Verizon, T-Mobile, or AT&T.
+ANY	*	2130.0	2134.999	0	66	-	2.1 GHz AWS-1 Block C	AWS1_C	-	-	ATT,VERIZON,TMOBILE	Shared 2.1 GHz AWS-1 Block C (2130–2135 MHz); SIB1 required to distinguish AT&T, Verizon, or T-Mobile.
+ANY	*	2135.0	2139.999	0	66	-	2.1 GHz AWS-1 Block D	AWS1_D	-	-	TMOBILE,VERIZON,ATT	Shared 2.1 GHz AWS-1 Block D (2135–2140 MHz); SIB1 required to distinguish T-Mobile, Verizon, or AT&T.
+ANY	*	2140.0	2144.999	0	66	-	2.1 GHz AWS-1 Block E	AWS1_E	-	-	TMOBILE,VERIZON,ATT	Shared 2.1 GHz AWS-1 Block E (2140–2145 MHz); SIB1 required to distinguish T-Mobile, Verizon, or AT&T.
+ANY	*	2145.0	2154.999	0	66	-	2.1 GHz AWS-1 Block F	AWS1_F	-	-	VERIZON,TMOBILE,ATT	Shared 2.1 GHz AWS-1 Block F (2145–2155 MHz); SIB1 required to distinguish Verizon, T-Mobile, or AT&T.
+ANY	*	2155.0	2159.999	0	66	-	2.1 GHz AWS-3 Block G	AWS3_G	-	-	VERIZON,TMOBILE,ATT	Shared 2.1 GHz AWS-3 Block G (2155–2160 MHz); SIB1 required to distinguish Verizon, T-Mobile, or AT&T.
+ANY	*	2160.0	2164.999	0	66	-	2.1 GHz AWS-3 Block H	AWS3_H	-	-	VERIZON,ATT,TMOBILE	Shared 2.1 GHz AWS-3 Block H (2160–2165 MHz); SIB1 required to distinguish Verizon, AT&T, or T-Mobile.
+ANY	*	2165.0	2169.999	0	66	-	2.1 GHz AWS-3 Block I	AWS3_I	-	-	VERIZON,ATT,TMOBILE	Shared 2.1 GHz AWS-3 Block I (2165–2170 MHz); SIB1 required to distinguish Verizon, AT&T, or T-Mobile.
+ANY	*	2170.0	2179.999	0	66	-	2.1 GHz AWS-3 Block J	AWS3_J	-	-	ATT,VERIZON,TMOBILE	Shared 2.1 GHz AWS-3 Block J (2170–2180 MHz); SIB1 required to distinguish AT&T, Verizon, or T-Mobile.
 
-ANY	*	5150.0	5925.0	0	46	-	5 GHz U-NII LTE-LAA	LAA_5GHZ	-	-	VERIZON,ATT,TMOBILE	Unlicensed 5 GHz Band 46 LTE-LAA small cell.
+ANY	*	5150.0	5925.0	0	46	-	5 GHz U-NII LTE-LAA	LAA_5GHZ	-	-	VERIZON,ATT,TMOBILE	Unlicensed 5 GHz Band 46 LTE-LAA small-cell downlink; SIB1 required to identify operator.
 
-ANY	*	27500.0	28350.0	0	261	-	28 GHz mmWave (n261)	MMWAVE	-	-	VERIZON,TMOBILE,ATT	5G FR2 28 GHz mmWave (n261).
-ANY	*	37000.0	40000.0	0	260	-	39 GHz mmWave (n260)	MMWAVE	-	-	VERIZON,ATT,TMOBILE	5G FR2 39 GHz mmWave (n260).
-ANY	*	24250.0	99999.0	0	258	-	24 GHz mmWave (n258)	MMWAVE	-	-	TMOBILE,ATT	5G FR2 24 GHz mmWave (n258).
+ANY	*	27500.0	28350.0	0	261	-	28 GHz mmWave (n261)	MMWAVE	-	-	VERIZON,TMOBILE,ATT	Shared 28 GHz 5G FR2 mmWave (n261); SIB1 required to identify operator.
+ANY	*	37000.0	40000.0	0	260	-	39 GHz mmWave (n260)	MMWAVE	-	-	VERIZON,ATT,TMOBILE	Shared 39 GHz 5G FR2 mmWave (n260); SIB1 required to identify operator.
+ANY	*	24250.0	99999.0	0	258	-	24 GHz mmWave (n258)	MMWAVE	-	-	TMOBILE,ATT	Shared 24 GHz 5G FR2 mmWave (n258) licensed regionally to T-Mobile and AT&T.

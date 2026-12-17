@@ -13,28 +13,36 @@ enum class RatType(
 }
 
 enum class ConnectionRole(val label: String) {
-    PRIMARY_SERVING("PRIMARY SERVING"),
-    SECONDARY_SERVING("SECONDARY (EN-DC / CA)"),
-    NEIGHBOR("NEIGHBOR");
+    PRIMARY_SERVING("Primary (PCell)"),
+    SECONDARY_SERVING("Secondary (SCell)"),
+    NEIGHBOR("Neighbor");
 
     val isServing: Boolean
         get() = this != NEIGHBOR
 }
 
-enum class AndroidNtRadioTechnology(val code: Int, val constantName: String) {
-    UNKNOWN(0, "NT_RADIO_TECHNOLOGY_UNKNOWN"),
-    NB_IOT_NTN(1, "NT_RADIO_TECHNOLOGY_NB_IOT_NTN"),
-    NR_NTN(2, "NT_RADIO_TECHNOLOGY_NR_NTN"),
-    EMTC_NTN(3, "NT_RADIO_TECHNOLOGY_EMTC_NTN"),
-    PROPRIETARY(4, "NT_RADIO_TECHNOLOGY_PROPRIETARY")
+enum class AndroidNtRadioTechnology(
+    val code: Int,
+    val constantName: String,
+    val displayLabel: String
+) {
+    UNKNOWN(0, "NT_RADIO_TECHNOLOGY_UNKNOWN", "Unknown NTN"),
+    NB_IOT_NTN(1, "NT_RADIO_TECHNOLOGY_NB_IOT_NTN", "NB-IoT NTN"),
+    NR_NTN(2, "NT_RADIO_TECHNOLOGY_NR_NTN", "5G NR-NTN"),
+    EMTC_NTN(3, "NT_RADIO_TECHNOLOGY_EMTC_NTN", "eMTC-NTN"),
+    PROPRIETARY(4, "NT_RADIO_TECHNOLOGY_PROPRIETARY", "Proprietary NTN")
 }
 
-enum class AndroidNtnSignalStrengthLevel(val level: Int, val constantName: String) {
-    NONE(0, "NTN_SIGNAL_STRENGTH_NONE"),
-    POOR(1, "NTN_SIGNAL_STRENGTH_POOR"),
-    MODERATE(2, "NTN_SIGNAL_STRENGTH_MODERATE"),
-    GOOD(3, "NTN_SIGNAL_STRENGTH_GOOD"),
-    GREAT(4, "NTN_SIGNAL_STRENGTH_GREAT");
+enum class AndroidNtnSignalStrengthLevel(
+    val level: Int,
+    val constantName: String,
+    val displayLabel: String
+) {
+    NONE(0, "NTN_SIGNAL_STRENGTH_NONE", "None"),
+    POOR(1, "NTN_SIGNAL_STRENGTH_POOR", "Poor (1/4)"),
+    MODERATE(2, "NTN_SIGNAL_STRENGTH_MODERATE", "Moderate (2/4)"),
+    GOOD(3, "NTN_SIGNAL_STRENGTH_GOOD", "Good (3/4)"),
+    GREAT(4, "NTN_SIGNAL_STRENGTH_GREAT", "Great (4/4)");
 
     companion object {
         fun fromSignalLevel(level: Int, hasSignal: Boolean): AndroidNtnSignalStrengthLevel =

@@ -664,10 +664,29 @@ class PureRfPipelineTest {
         assertEquals("311-480 (Verizon)", PlmnRegistry.formatWithOwner("311-480"))
 
         val starlink312 = engine.processScanBatch(
-            listOf(sampleObs(mcc = "312", mnc = "190", arfcn = 8665, pci = 121, isNtn = true))
+            listOf(sampleObs(mcc = "312", mnc = "190", arfcn = 8665, pci = 121, isNtn = true, ntTech = AndroidNtRadioTechnology.EMTC_NTN))
         ).single()
         assertEquals("Starlink", starlink312.inference.headlineCarrier)
+        assertEquals(
+            "Broadcast SIB1 PLMN 312-190 (T-Mobile) operates on Starlink satellite RAN (eMTC-NTN).",
+            starlink312.inference.reasoning
+        )
         val rows312 = com.example.purerfscanner.ui.buildTelemetryRows(starlink312)
         assertTrue(rows312.contains("SIB1 PLMN" to "312-190 (T-Mobile)"))
+        assertTrue(rows312.contains("NTN Tech" to "eMTC-NTN"))
+
+        // Own-RAN PLMN descriptions never stutter "(T-Mobile) -> T-Mobile" or emit ASCII "->" arrows
+        val tmo311490 = engine.processScanBatch(
+            listOf(sampleObs(mcc = "311", mnc = "490", additionalPlmns = listOf("310-260"), arfcn = 519000, rat = RatType.NR))
+        ).single()
+        assertEquals(
+            "Confirmed T-Mobile from broadcast SIB1 PLMN 311-490, also broadcasting 310-260.",
+            tmo311490.inference.reasoning
+        )
+        assertFalse(tmo311490.inference.reasoning.contains("->"))
+
+        val n71Excl = engine.inferSingleCell(sampleObs(rat = RatType.NR, arfcn = 126400))
+        assertFalse(n71Excl.reasoning.contains("(Block"))
+        assertFalse(n71Excl.reasoning.contains("->"))
     }
 }

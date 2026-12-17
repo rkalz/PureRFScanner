@@ -1,6 +1,12 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.0`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.1`), why each occurred, and how it was resolved.
+
+---
+
+### 0. Cleaned-Up Expanded Telemetry & Inference Descriptions (`v2.9.1`)
+- **Symptom:** Expanded cell cards rendered redundant arrow strings such as `"SIB1 PLMN 311-490 (T-Mobile) -> T-Mobile."` (repeating the owner name after `PlmnRegistry.formatWithOwner()` was introduced), raw Android SDK constant names (`NT_RADIO_TECHNOLOGY_EMTC_NTN`), nested parentheses on 600 MHz `B71`/`n71` spectrum notes, and debug-style `->` arrows in Tier 4 heuristics.
+- **Fix:** Rewrote Tier 1–5 reasoning builders (`PureRfInferenceEngine`, `RfHeuristics`, `us_spectrum_rules.tsv`) into natural, non-redundant prose (`"Confirmed T-Mobile from broadcast SIB1 PLMN 311-490."` when owner matches RAN vs. `"Broadcast SIB1 PLMN 312-190 (T-Mobile) operates on Starlink satellite RAN (eMTC-NTN)."` when an HNI radiates over another RAN), fixed `SIM 1 (SIM 1 reg)` cache stutters and 600 MHz nested parentheses, and replaced raw `ConnectionRole` / NTN enum constants in the expanded grid with human-readable labels (`Primary (PCell)`, `Secondary (SCell)`, `eMTC-NTN`, `Poor (1/4)`).
 
 ---
 

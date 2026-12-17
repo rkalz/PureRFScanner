@@ -65,7 +65,7 @@ internal object RfHeuristics {
             headlineCarrier = "${primaryCarrier.displayName} (Assumed Secondary)",
             primaryGroup = primaryCarrier,
             candidateCarriers = (listOf(primaryCarrier.displayName) + base.candidateCarriers).distinct(),
-            reasoning = "No SIB1 PLMN on $bandDesc; grouped with primary ${primaryCarrier.displayName} until RIL sweep."
+            reasoning = "Unlabelled $bandDesc carrier grouped with primary ${primaryCarrier.displayName} connection until SIB1 is decoded."
         )
     }
 
@@ -89,7 +89,7 @@ internal object RfHeuristics {
         return lock(
             winner,
             spec,
-            "Co-sector PCI $pci matches confirmed ${winner.displayName} $refBand (ARFCN ${ref.obs.arfcn ?: "—"})."
+            "Co-sector PCI $pci matches confirmed ${winner.displayName} $refBand (${ref.obs.rat.channelLabel} ${ref.obs.arfcn ?: "—"})."
         )
     }
 
@@ -137,7 +137,7 @@ internal object RfHeuristics {
         return lock(
             winner,
             spec,
-            "850 CLR complement: ${knownOpposite.displayName} holds opposite block -> ${winner.displayName}."
+            "850 MHz CLR block split: ${knownOpposite.displayName} holds the opposite block, leaving ${winner.displayName}."
         )
     }
 
@@ -146,12 +146,12 @@ internal object RfHeuristics {
             "CBAND_A1_A3" -> lock(
                 CarrierGroup.VERIZON,
                 spec,
-                "C-Band Phase I A1–A3 (3700–3760 MHz, Verizon in 401/406 PEAs)."
+                "C-Band Phase I Blocks A1–A3 (3700–3760 MHz) belong to Verizon in 401 of 406 PEAs."
             )
             "CBAND_A4_A5" -> lock(
                 CarrierGroup.ATT,
                 spec,
-                "C-Band Phase I A4–A5 (3760–3800 MHz, AT&T standard Phase I block)."
+                "C-Band Phase I Blocks A4–A5 (3760–3800 MHz) match AT&T's standard Phase I footprint."
             )
             else -> null
         }
@@ -183,7 +183,7 @@ internal object RfHeuristics {
             return lock(
                 CarrierGroup.ATT,
                 spec,
-                "Paired 10 MHz Lower 700 B+C carrier$bwNote matches AT&T B17/B12."
+                "Paired 10 MHz Lower 700 MHz B+C carrier$bwNote matches AT&T B17/B12."
             )
         }
         return null
@@ -197,7 +197,7 @@ internal object RfHeuristics {
             return lock(
                 CarrierGroup.VERIZON,
                 spec,
-                "Unlabelled 3.55 GHz LTE B48 small cell matches Verizon CBRS CA."
+                "Unlabelled 3.55 GHz LTE B48 small cell matches Verizon CBRS carrier aggregation."
             )
         }
         return null
@@ -221,7 +221,7 @@ internal object RfHeuristics {
                 return lock(
                     remaining,
                     spec,
-                    "2-holder block (${eligibleBig3.joinToString("/") { it.displayName }}); absent from ${srv.group.displayName} SIM ${srv.obs.simSlotIndex + 1} neighbors -> ${remaining.displayName}."
+                    "Two-carrier block (${eligibleBig3.joinToString(" / ") { it.displayName }}); absent from ${srv.group.displayName} neighbors on SIM ${srv.obs.simSlotIndex + 1}, attributing to ${remaining.displayName}."
                 )
             }
         }

@@ -1,5 +1,6 @@
 package com.example.purerfscanner.rf
 
+import com.example.purerfscanner.model.AndroidNtRadioTechnology
 import com.example.purerfscanner.model.CarrierGroup
 import com.example.purerfscanner.model.CarrierInferenceResult
 import com.example.purerfscanner.model.ConnectionRole
@@ -109,10 +110,6 @@ class PureRfInferenceEngine {
             }
 
             val allPlmns = (listOfNotNull(primaryPlmn) + mocnPlmns).distinct()
-            val primaryFormatted = PlmnRegistry.formatWithOwner(primaryInfo.plmn, obs.operatorAlpha)
-            val extraFormatted = allPlmns.drop(1).map { PlmnRegistry.formatWithOwner(it) }
-            val overlays = if (extraFormatted.isNotEmpty()) " (Extra: ${extraFormatted.joinToString(", ")})" else ""
-            val ntnTag = obs.ntRadioTechnology?.let { " · ${it.constantName}" }.orEmpty()
 
             return CarrierInferenceResult(
                 tier = InferenceTier.BROADCAST_PLMN,
@@ -122,7 +119,7 @@ class PureRfInferenceEngine {
                 resolvedPlmns = allPlmns,
                 mocnPlmns = mocnPlmns,
                 spectrum = spectrum,
-                reasoning = "SIB1 PLMN $primaryFormatted -> ${primaryInfo.operatorName}$overlays$ntnTag."
+                reasoning = buildTier1Reasoning(primaryInfo, allPlmns.drop(1), obs.ntRadioTechnology)
             )
         }
 
@@ -169,8 +166,40 @@ class PureRfInferenceEngine {
             resolvedPlmns = emptyList(),
             mocnPlmns = emptyList(),
             spectrum = spectrum,
-            reasoning = "Missing SIB1 PLMN and valid channel metadata."
+            reasoning = "No broadcast SIB1 PLMN or channel metadata reported by modem."
         )
+    }
+
+    private fun buildTier1Reasoning(
+        primaryInfo: PlmnInfo,
+        extraPlmns: List<String>,
+        ntTech: AndroidNtRadioTechnology?
+    ): String {
+        val base = when {
+            primaryInfo.group == CarrierGroup.UNKNOWN ->
+                "Broadcast SIB1 PLMN ${primaryInfo.plmn} is not in the regional carrier catalog"
+            primaryInfo.plmnOwner.equals(primaryInfo.operatorName, ignoreCase = true) ->
+                "Confirmed ${primaryInfo.operatorName} from broadcast SIB1 PLMN ${primaryInfo.plmn}"
+            else -> {
+                val ranKind = if (primaryInfo.isSatellite) "satellite RAN" else "physical RAN"
+                "Broadcast SIB1 PLMN ${primaryInfo.plmn} (${primaryInfo.plmnOwner}) operates on ${primaryInfo.operatorName} $ranKind"
+            }
+        }
+        val extraFormatted = extraPlmns.map { code ->
+            val info = PlmnRegistry.resolve(code)
+            if (info == null || info.plmnOwner.equals(primaryInfo.operatorName, ignoreCase = true)) {
+                code
+            } else {
+                "$code (${info.plmnOwner})"
+            }
+        }
+        val extraClause = if (extraFormatted.isNotEmpty()) {
+            ", also broadcasting ${extraFormatted.joinToString(", ")}"
+        } else {
+            ""
+        }
+        val ntnClause = ntTech?.let { " (${it.displayLabel})" }.orEmpty()
+        return "$base$extraClause$ntnClause."
     }
 
     private fun inferFromCache(
@@ -188,7 +217,7 @@ class PureRfInferenceEngine {
                     resolvedPlmns = listOf(hit.plmn),
                     mocnPlmns = emptyList(),
                     spectrum = spectrum,
-                    reasoning = "Matched ${hit.carrierName} (${hit.plmn}) on ARFCN $arfcn / PCI ${obs.pciOrCode} from SIM ${hit.sourceSlotIndex + 1} (${hit.sourceKind})."
+                    reasoning = "Matched ${hit.carrierName} (${hit.plmn}) on ${obs.rat.channelLabel} $arfcn / PCI ${obs.pciOrCode} from SIM ${hit.sourceSlotIndex + 1} (${hit.sourceKind})."
                 )
             }
         }
@@ -198,7 +227,7 @@ class PureRfInferenceEngine {
 
         val names = hits.map { it.carrierName }.distinct()
         val groups = hits.map { it.carrierGroup }.distinct()
-        val sources = hits.joinToString { "${it.plmn} (SIM ${it.sourceSlotIndex + 1})" }
+        val sources = hits.joinToString { "${it.carrierName} ${it.plmn} on SIM ${it.sourceSlotIndex + 1}" }
         return CarrierInferenceResult(
             tier = InferenceTier.CROSS_SIM_CACHE,
             headlineCarrier = names.joinToString(" / "),
@@ -207,7 +236,7 @@ class PureRfInferenceEngine {
             resolvedPlmns = hits.map { it.plmn }.distinct(),
             mocnPlmns = emptyList(),
             spectrum = spectrum,
-            reasoning = "ARFCN $arfcn matched session cache: $sources."
+            reasoning = "${obs.rat.channelLabel} $arfcn matched earlier session scan ($sources)."
         )
     }
 
@@ -295,7 +324,7 @@ class PureRfInferenceEngine {
                 carrierName = plmnInfo.operatorName,
                 carrierGroup = plmnInfo.group,
                 sourceSlotIndex = obs.simSlotIndex,
-                sourceKind = if (directPlmn != null) "SIB1" else "SIM ${obs.simSlotIndex + 1} reg",
+                sourceKind = if (directPlmn != null) "SIB1" else "serving registration",
                 observedAtEpochMs = nowEpochMs
             )
 

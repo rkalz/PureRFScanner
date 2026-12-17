@@ -2,7 +2,7 @@
 
 An on-device, zero-internet Android RF analyzer (`com.example.purerfscanner`) that maps physical cellular infrastructure (AT&T, Verizon, T-Mobile) and 3GPP Non-Terrestrial Network (NTN) satellite bands directly from baseband telemetry and optional Shizuku `UID 2000` RIL hardware sweeps.
 
-**Current Version:** `2.9.0` (`versionCode = 54`)  
+**Current Version:** `2.9.1` (`versionCode = 55`)  
 **Targets:** `minSdk = 30` (Android 11) · `compileSdk = 35` · `targetSdk = 35`
 
 ## Privacy & Security Architecture
