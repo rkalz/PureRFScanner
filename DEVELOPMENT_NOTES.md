@@ -1,6 +1,22 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.3`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.4`), why each occurred, and how it was resolved.
+
+---
+
+### 0. Dual-SIM Device-Wide `CellInfo` Partitioning, `PLMN` Sort Overflow & Card Layout Fixes (`v2.9.4`)
+- **Symptoms Observed Upon Activating Dual-SIM (T-Mobile SIM 1 Manual/Uncamped + Verizon SIM 2 Auto/`B13`):**
+  1. Two identical `◆ LTE B13 Low PRIMARY` cards (`SIM 1+2 · Primary (PCell)`) appeared under `Verizon CONNECTED`, and uncamped SIM 1 (`net = —`) falsely reported `5G NSA` and `1S/1N`.
+  2. Narrow Dual-SIM cards wrapped `"311-480 (Verizon) · 1S/1N"` mid-token (`1S/\n1N`), creating uneven card heights.
+  3. Under `T-Mobile`, a bandless `5G [PLMN]` stub (`primaryDbm == null`) sorted **first** ahead of real `-129 dBm` cells.
+- **Root Causes:**
+  1. In AOSP (`PhoneInterfaceManager.getAllCellInfo`), `TelephonyManager.createForSubscriptionId(subId).allCellInfo` queries **all** `Phone` instances on the device and returns the combined cell list from both SIM slots—cloning SIM 2's Verizon `LTE B13` primary cell onto SIM 1.
+  2. `ObservationFusion` keyed live-vs-RIL deduplication on `SimSectorKey` (including `simSlotIndex`), allowing a RIL scan on SIM 1 to duplicate SIM 2's sector, and retained bandless `arfcn == null` RIL callbacks even when real frequency-resolved cells existed for that carrier.
+  3. `AntennaGrouping` sorted signal descending via `-(primaryDbm ?: Int.MIN_VALUE)`, where `-Int.MIN_VALUE` overflowed in 32-bit two's-complement back to `Int.MIN_VALUE` (`-2147483648 < +129`), placing `null`-dBm `PLMN` stubs ahead of real `-64..-129 dBm` towers.
+- **Fixes:**
+  - Added `DualSimCellAttributor` (`DualSimCellScanner`) to fetch the device-wide `CellInfo` pool once, check per-SIM WWAN registration (`ServiceState` + `NetworkRegistrationInfo.cellIdentity`), attribute serving cells strictly to the registered SIM(s) that own them, and label unregistered SIMs `No Service` / `Searching` (`0S`, `SIM 310-240`).
+  - Updated `ObservationFusion` to deduplicate RIL against live cells by physical `(SectorKey, PLMN)` across slots and drop bandless `arfcn == null` stubs when real band cells exist for that carrier.
+  - Replaced `Int.MIN_VALUE` negation in `AntennaGrouping` with `MISSING_DBM_SORT_FLOOR = -9999`, redesigned `DualSimSplitRow` (`SimStatusCards`) with `IntrinsicSize.Max` equal-height cards and non-wrapping bottom `1S/1N` counts, and preferred the `MANUAL` SIM for Shizuku RIL sweeps in `PureRfViewModel`.
 
 ---
 

@@ -4,7 +4,7 @@ import com.example.purerfscanner.model.CarrierGroup
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RawCellObservation
 import com.example.purerfscanner.model.ResolvedAntennaCell
-import com.example.purerfscanner.model.SimSectorKey
+import com.example.purerfscanner.model.SectorKey
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
 import com.example.purerfscanner.shizuku.PhysicalChannelRecord
 
@@ -13,14 +13,15 @@ import com.example.purerfscanner.shizuku.PhysicalChannelRecord
  *
  * - Filters stale non-RIL neighbor clutter on connected carriers while keeping live serving cells
  *   and all Shizuku RIL discoveries.
- * - Preserves all SIB1 `additionalPlmns` (including MVNO / MOCN broadcasts) decoded by RIL even
- *   when live `getAllCellInfo()` already reported the primary PLMN on that sector.
- * - Allows SIB1-decoded Shizuku RIL cells to supersede unlabelled modem neighbor entries on the
- *   same `(simSlotIndex, rat, arfcn, pci)` while never dropping live serving cells.
+ * - Deduplicates RIL discoveries against live cells by physical `(SectorKey, PLMN)` across all SIM
+ *   slots so running RIL on SIM 1 never duplicates SIM 2's live serving cell, while merging all
+ *   RIL-decoded SIB1 `additionalPlmns` onto the surviving cell.
+ * - Suppresses bandless `PLMN`-only stubs (`arfcn == null`) whenever that carrier already has at
+ *   least one frequency-resolved cell.
  */
 object ObservationFusion {
 
-    private data class PlmnSimSectorKey(val simSector: SimSectorKey, val plmn: String?)
+    private data class PlmnSectorKey(val sector: SectorKey, val plmn: String?)
     private data class PartialRilKey(
         val rat: RatType,
         val arfcn: Int?,
@@ -65,20 +66,21 @@ object ObservationFusion {
             obs.isServingOrRegistered || inferRawGroup(obs) !in connectedGroups
         }
 
-        val mergedExtraPlmnsByExact = HashMap<PlmnSimSectorKey, LinkedHashSet<String>>()
+        // Collect all additional SIB1 PLMNs across Live + RIL per physical sector (across both SIM slots)
+        val mergedExtraPlmnsBySector = HashMap<PlmnSectorKey, LinkedHashSet<String>>()
         for (obs in filteredLive + ratFilteredRil) {
-            val key = obs.simSectorKey ?: continue
+            val sector = obs.sectorKey ?: continue
             val normPrimary = PlmnRegistry.normalize(obs.primaryPlmn) ?: continue
-            val bucket = mergedExtraPlmnsByExact.getOrPut(PlmnSimSectorKey(key, normPrimary)) { LinkedHashSet() }
+            val bucket = mergedExtraPlmnsBySector.getOrPut(PlmnSectorKey(sector, normPrimary)) { LinkedHashSet() }
             for (extra in obs.additionalPlmns) {
                 PlmnRegistry.normalize(extra)?.takeIf { it != normPrimary }?.let(bucket::add)
             }
         }
 
         fun enrichExtraPlmns(obs: RawCellObservation): RawCellObservation {
-            val key = obs.simSectorKey ?: return obs
+            val sector = obs.sectorKey ?: return obs
             val normPrimary = PlmnRegistry.normalize(obs.primaryPlmn) ?: return obs
-            val merged = mergedExtraPlmnsByExact[PlmnSimSectorKey(key, normPrimary)] ?: return obs
+            val merged = mergedExtraPlmnsBySector[PlmnSectorKey(sector, normPrimary)] ?: return obs
             return if (merged.isEmpty() || obs.additionalPlmns.containsAll(merged)) {
                 obs
             } else {
@@ -86,20 +88,20 @@ object ObservationFusion {
             }
         }
 
-        val liveExactPlmns = HashSet<PlmnSimSectorKey>()
-        val liveSectorsWithPlmn = HashSet<SimSectorKey>()
+        val liveExactPlmns = HashSet<PlmnSectorKey>()
+        val liveSectorsWithPlmn = HashSet<SectorKey>()
         for (obs in filteredLive) {
-            val key = obs.simSectorKey ?: continue
+            val sector = obs.sectorKey ?: continue
             val plmn = PlmnRegistry.normalize(obs.primaryPlmn) ?: continue
-            liveExactPlmns += PlmnSimSectorKey(key, plmn)
-            liveSectorsWithPlmn += key
+            liveExactPlmns += PlmnSectorKey(sector, plmn)
+            liveSectorsWithPlmn += sector
         }
 
-        val seenRilExact = HashSet<PlmnSimSectorKey>()
+        val seenRilExact = HashSet<PlmnSectorKey>()
         val seenRilPartial = HashSet<PartialRilKey>()
         val uniqueRil = ratFilteredRil.filter { ril ->
-            val key = ril.simSectorKey
-            if (key == null) {
+            val sector = ril.sectorKey
+            if (sector == null) {
                 seenRilPartial.add(
                     PartialRilKey(
                         ril.rat,
@@ -111,23 +113,23 @@ object ObservationFusion {
                 )
             } else {
                 val plmn = PlmnRegistry.normalize(ril.primaryPlmn)
-                val exact = PlmnSimSectorKey(key, plmn)
+                val exact = PlmnSectorKey(sector, plmn)
                 if (plmn != null) {
                     exact !in liveExactPlmns && seenRilExact.add(exact)
                 } else {
-                    key !in liveSectorsWithPlmn && seenRilExact.add(exact)
+                    sector !in liveSectorsWithPlmn && seenRilExact.add(exact)
                 }
             }
         }.map(::enrichExtraPlmns)
 
         val rilSectorsWithPlmn = uniqueRil
             .filter { it.primaryPlmn != null }
-            .mapNotNull { it.simSectorKey }
+            .mapNotNull { it.sectorKey }
             .toHashSet()
 
         val dedupedLive = filteredLive
             .filter { obs ->
-                obs.isServingOrRegistered || obs.primaryPlmn != null || obs.simSectorKey !in rilSectorsWithPlmn
+                obs.isServingOrRegistered || obs.primaryPlmn != null || obs.sectorKey !in rilSectorsWithPlmn
             }
             .map(::enrichExtraPlmns)
 
@@ -144,10 +146,22 @@ object ObservationFusion {
             physicalChannels
         )
 
-        return engine.processScanBatch(combined, scannedAtEpochMs).filter { cell ->
+        val resolved = engine.processScanBatch(combined, scannedAtEpochMs).filter { cell ->
             cell.raw.isFromShizukuRilScan ||
                 cell.raw.isServingOrRegistered ||
                 cell.inference.primaryGroup !in connectedGroups
+        }
+
+        // Drop bandless PLMN-only stubs (arfcn == null) when that carrier group already has real frequency-resolved cells
+        val groupsWithResolvedChannels = resolved
+            .filter { it.raw.arfcn != null && it.inference.primaryGroup.isConcreteOperator }
+            .map { it.inference.primaryGroup }
+            .toHashSet()
+
+        return resolved.filter { cell ->
+            cell.raw.isServingOrRegistered ||
+                cell.raw.arfcn != null ||
+                cell.inference.primaryGroup !in groupsWithResolvedChannels
         }
     }
 
@@ -156,9 +170,11 @@ object ObservationFusion {
         liveObservations: List<RawCellObservation>
     ): Set<CarrierGroup> = buildSet {
         for (sub in subscriptions) {
-            PlmnRegistry.resolve(sub.networkPlmn)?.group
-                ?.takeIf { it.isConcreteOperator }
-                ?.let(::add)
+            if (sub.servingCount > 0 || !sub.networkPlmn.isNullOrBlank()) {
+                PlmnRegistry.resolve(sub.networkPlmn)?.group
+                    ?.takeIf { it.isConcreteOperator }
+                    ?.let(::add)
+            }
         }
         for (obs in liveObservations) {
             if (obs.isServingOrRegistered) {

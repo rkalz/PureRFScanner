@@ -10,9 +10,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -143,8 +146,11 @@ internal fun DualSimSplitRow(
     subscriptions: List<SimSubscriptionSnapshot>,
     onOpenSimSettings: (Int) -> Unit
 ) {
+    val isDual = subscriptions.size > 1
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(IntrinsicSize.Max),
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         for (sub in subscriptions) {
@@ -154,69 +160,109 @@ internal fun DualSimSplitRow(
                 NetworkSelectionState.AUTO -> RfColors.AccentAmber
                 NetworkSelectionState.UNKNOWN -> RfColors.TextMuted
             }
+            val plmnText = when {
+                !sub.networkPlmn.isNullOrBlank() -> PlmnRegistry.formatWithOwner(sub.networkPlmn)
+                !sub.simPlmn.isNullOrBlank() -> "SIM ${sub.simPlmn}"
+                else -> "Not Camped"
+            }
+            val modeLabel = if (isDual) {
+                when (sub.selectionState) {
+                    NetworkSelectionState.MANUAL -> "MANUAL"
+                    NetworkSelectionState.AUTO -> "AUTO SELECT"
+                    NetworkSelectionState.UNKNOWN -> "MODE: —"
+                }
+            } else {
+                sub.selectionState.shortLabel
+            }
+
             Column(
                 modifier = Modifier
                     .weight(1f)
+                    .fillMaxHeight()
                     .clip(RoundedCornerShape(12.dp))
                     .background(RfColors.BgSurface)
                     .border(1.dp, RfColors.BorderHairline, RoundedCornerShape(12.dp))
                     .clickable { onOpenSimSettings(sub.subscriptionId) }
                     .padding(11.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
+                verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(simColor)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(simColor)
+                            )
+                            Text(
+                                text = "SIM ${sub.simSlotIndex + 1}",
+                                color = simColor,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                         Text(
-                            text = "SIM ${sub.simSlotIndex + 1}",
-                            color = simColor,
+                            text = sub.dataRatLabel,
+                            color = RfColors.TextSecondary,
                             fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
+
                     Text(
-                        text = sub.dataRatLabel,
+                        text = sub.networkOperatorName,
+                        color = RfColors.TextPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = plmnText,
                         color = RfColors.TextSecondary,
                         fontSize = 10.5.sp,
-                        fontFamily = FontFamily.Monospace
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Text(
-                    text = sub.networkOperatorName,
-                    color = RfColors.TextPrimary,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 14.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = "${sub.networkPlmn?.let(PlmnRegistry::formatWithOwner) ?: "—"} · ${sub.servingCount}S/${sub.neighborCount}N",
-                    color = RfColors.TextSecondary,
-                    fontSize = 10.5.sp,
-                    fontFamily = FontFamily.Monospace
-                )
-
-                Text(
-                    text = sub.selectionState.shortLabel,
-                    color = modeColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = modeLabel,
+                        color = modeColor,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    Text(
+                        text = "${sub.servingCount}S/${sub.neighborCount}N",
+                        color = RfColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
         }
     }

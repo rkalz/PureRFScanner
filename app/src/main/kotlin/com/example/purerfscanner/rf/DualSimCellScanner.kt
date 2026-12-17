@@ -12,6 +12,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.telephony.CellInfo
 import android.telephony.PhoneStateListener
+import android.telephony.ServiceState
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
 import android.telephony.TelephonyCallback
@@ -49,9 +50,8 @@ data class LiveBasebandScanOutput(
 
 /**
  * Hardware baseband reader for active Dual-SIM `TelephonyManager` slots.
- * Tracks sticky `TelephonyDisplayInfo` overrides per subscription so surface bars match Android's
- * status-bar branding (`5GUC`, `5GUW`, `5G+`, `5G`, `5GE`, `LTE`) while expanded details report
- * true `5G SA`, `5G NSA`, or `LTE*` (`SIB2` `upperLayerIndication-r15` without NR).
+ * Fetches the device-wide `CellInfo` pool and partitions observations per SIM via `DualSimCellAttributor`
+ * so Dual-SIM setups never clone serving cells onto uncamped/opposite SIM slots.
  */
 class DualSimCellScanner(private val context: Context) {
 
@@ -66,6 +66,18 @@ class DualSimCellScanner(private val context: Context) {
         val telephonyManager: TelephonyManager,
         val explicitSimPlmn: String?,
         val idleFallbackLabel: String
+    )
+
+    private data class PerSimRadioState(
+        val target: SimTarget,
+        val serviceState: ServiceState?,
+        val serviceStateText: String?,
+        val extractedNrState: Int?,
+        val modemNtn: Boolean,
+        val dataNetType: Int,
+        val overrideNetType: Int,
+        val selectionState: NetworkSelectionState,
+        val profile: SimSlotProfile
     )
 
     @RequiresApi(Build.VERSION_CODES.S)
@@ -149,20 +161,59 @@ class DualSimCellScanner(private val context: Context) {
                 }
             }
 
-            val results = coroutineScope {
-                targets.map { target ->
-                    async { scanSingleTarget(target, blockingModemWait) }
-                }.awaitAll()
+            // Read per-subscription ServiceState / DisplayInfo in parallel with a single device-wide CellInfo fetch
+            val (simStates, rawCellInfos) = coroutineScope {
+                val statesDeferred = targets.map { target -> async { readPerSimRadioState(target) } }
+                val primaryFetchTarget = targets.firstOrNull()
+                val cellsDeferred = async {
+                    if (primaryFetchTarget != null) {
+                        fetchCellsFastOrBlocking(primaryFetchTarget.subscriptionId, primaryFetchTarget.telephonyManager, blockingModemWait)
+                    } else {
+                        emptyList()
+                    }
+                }
+                statesDeferred.awaitAll() to cellsDeferred.await()
             }
 
-            val observations = results.flatMap { it.second }
-            if (observations.isEmpty() && locationToggleOn) {
+            val anyModemNtn = simStates.any { it.modemNtn }
+            val hasExplicitPrimary = rawCellInfos.any {
+                it.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING
+            }
+            val rawMappedPool = rawCellInfos.mapNotNull { info ->
+                CellInfoMapper.mapCellInfo(
+                    info = info,
+                    subId = 0,
+                    slotIndex = 0,
+                    simCarrier = "",
+                    regNetPlmn = null,
+                    modemNtnFlag = anyModemNtn,
+                    hasExplicitPrimaryOnSim = hasExplicitPrimary
+                )
+            }
+            val dedupedPool = DualSimCellAttributor.deduplicateDeviceObservations(rawMappedPool)
+            val cellsBySubId = DualSimCellAttributor.attributeToSimSlots(
+                dedupedPool = dedupedPool,
+                profiles = simStates.map { it.profile }
+            )
+
+            val snapshots = ArrayList<SimSubscriptionSnapshot>(simStates.size)
+            val allObservations = ArrayList<RawCellObservation>(dedupedPool.size)
+
+            for (st in simStates) {
+                val prof = st.profile
+                val subCells = cellsBySubId[prof.subscriptionId].orEmpty()
+                val (snap, enrichedCells) = finalizeSubscriptionCells(st, subCells)
+                snapshots += snap
+                allObservations += enrichedCells
+            }
+
+            if (allObservations.isEmpty() && locationToggleOn) {
                 warnings += "No cells reported. Check that Airplane Mode is OFF."
             }
 
             LiveBasebandScanOutput(
-                subscriptions = results.map { it.first },
-                observations = observations,
+                subscriptions = snapshots,
+                observations = allObservations,
                 isSystemLocationToggleOn = locationToggleOn,
                 scannedAtEpochMs = System.currentTimeMillis(),
                 warnings = warnings
@@ -178,19 +229,17 @@ class DualSimCellScanner(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    private suspend fun scanSingleTarget(
-        target: SimTarget,
-        blockingModemWait: Boolean
-    ): Pair<SimSubscriptionSnapshot, List<RawCellObservation>> {
+    private suspend fun readPerSimRadioState(target: SimTarget): PerSimRadioState {
         val tm = target.telephonyManager
-        val simPlmn = PlmnRegistry.normalize(target.explicitSimPlmn ?: tm.simOperator)
-        val netPlmn = PlmnRegistry.normalize(tm.networkOperator)
+        val simPlmn = PlmnRegistry.normalize(target.explicitSimPlmn ?: runCatching { tm.simOperator }.getOrNull())
+        val rawNetOp = runCatching { tm.networkOperator }.getOrNull()
         val serviceState = runCatching { tm.serviceState }.getOrNull()
-        val modemNtn = runCatching { serviceState?.isUsingNonTerrestrialNetwork ?: false }.getOrDefault(false)
+        val isWwanReg = DualSimCellAttributor.isSimWwanRegistered(serviceState, rawNetOp)
+        val netPlmn = if (isWwanReg) DualSimCellAttributor.extractRegisteredPlmn(serviceState, rawNetOp) else null
+        val modemNtn = isWwanReg && runCatching { serviceState?.isUsingNonTerrestrialNetwork ?: false }.getOrDefault(false)
 
-        val resolvedSimGroup = PlmnRegistry.resolve(netPlmn)?.group
-            ?: PlmnRegistry.resolve(simPlmn)?.group
-            ?: CarrierGroup.UNKNOWN
+        val simGroup = PlmnRegistry.resolve(simPlmn)?.group
+        val netGroup = if (isWwanReg) PlmnRegistry.resolve(netPlmn)?.group ?: simGroup else null
         val infraName = PlmnRegistry.resolve(netPlmn)?.operatorName
             ?: PlmnRegistry.resolve(simPlmn)?.operatorName
             ?: target.idleFallbackLabel
@@ -201,48 +250,90 @@ class DualSimCellScanner(private val context: Context) {
             subId = target.subscriptionId,
             slotIndex = target.slotIndex
         )
-        val displayOverrideDeferred = coroutineScope {
-            async { queryDisplayOverrideNetworkType(target.subscriptionId, tm) }
-        }
-        val cellInfos = fetchCellsFastOrBlocking(target.subscriptionId, tm, blockingModemWait)
-        val overrideNetType = displayOverrideDeferred.await()
-        val hasExplicitPrimary = cellInfos.any {
-            it.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING
-        }
-        val mapped = cellInfos.mapNotNull { info ->
-            CellInfoMapper.mapCellInfo(
-                info = info,
-                subId = target.subscriptionId,
-                slotIndex = target.slotIndex,
-                simCarrier = infraName,
-                regNetPlmn = netPlmn,
-                modemNtnFlag = modemNtn,
-                hasExplicitPrimaryOnSim = hasExplicitPrimary
-            )
-        }.filter { it.rat in allowedRats }
+        val overrideNetType = queryDisplayOverrideNetworkType(target.subscriptionId, tm)
+        val dataNetType = if (isWwanReg) runCatching { tm.dataNetworkType }.getOrDefault(0) else 0
+        val selectionState = querySelectionState(tm, serviceState)
+        val (regSectors, regCellIds) = DualSimCellAttributor.extractRegisteredAnchors(serviceState)
 
+        val profile = SimSlotProfile(
+            subscriptionId = target.subscriptionId,
+            slotIndex = target.slotIndex,
+            carrierDisplayName = infraName,
+            isWwanRegistered = isWwanReg,
+            simPlmn = simPlmn,
+            netPlmn = netPlmn,
+            simGroup = simGroup,
+            netGroup = netGroup,
+            isManualSelection = selectionState == NetworkSelectionState.MANUAL,
+            has5gOrNrData = isWwanReg && (
+                dataNetType == TelephonyManager.NETWORK_TYPE_NR ||
+                    CellInfoMapper.is5gDisplayOverride(overrideNetType)
+                ),
+            allowedRats = allowedRats,
+            registeredSectors = regSectors,
+            registeredCellIds = regCellIds
+        )
+
+        return PerSimRadioState(
+            target = target,
+            serviceState = serviceState,
+            serviceStateText = serviceState?.toString(),
+            extractedNrState = CellInfoMapper.extractServiceStateNrState(serviceState),
+            modemNtn = modemNtn,
+            dataNetType = dataNetType,
+            overrideNetType = overrideNetType,
+            selectionState = selectionState,
+            profile = profile
+        )
+    }
+
+    private fun finalizeSubscriptionCells(
+        st: PerSimRadioState,
+        mapped: List<RawCellObservation>
+    ): Pair<SimSubscriptionSnapshot, List<RawCellObservation>> {
+        val prof = st.profile
         val servingCount = mapped.count { it.connectionRole != ConnectionRole.NEIGHBOR }
-        val dataNetType = runCatching { tm.dataNetworkType }.getOrDefault(0)
-        val serviceStateText = serviceState?.toString()
-        val extractedNrState = CellInfoMapper.extractServiceStateNrState(serviceState)
-        val nrAllowed = RatType.NR in allowedRats
+        val nrAllowed = RatType.NR in prof.allowedRats
+
+        if (!prof.isWwanRegistered && servingCount == 0) {
+            val unregisteredLabel = if (prof.isManualSelection) "No Service" else "Searching"
+            val snapshot = SimSubscriptionSnapshot(
+                subscriptionId = prof.subscriptionId,
+                simSlotIndex = prof.slotIndex,
+                simCarrierName = prof.carrierDisplayName,
+                simPlmn = prof.simPlmn,
+                networkPlmn = null,
+                networkOperatorName = prof.carrierDisplayName,
+                dataRatLabel = unregisteredLabel,
+                selectionState = st.selectionState,
+                servingCount = 0,
+                neighborCount = mapped.size,
+                isUsingNonTerrestrialNetwork = false,
+                has5gUliWithoutNr = false,
+                actualRadioMode = ServingRadioMode.IDLE,
+                allowedRats = prof.allowedRats
+            )
+            return snapshot to mapped
+        }
+
+        val effectiveGroup = prof.netGroup ?: prof.simGroup ?: CarrierGroup.UNKNOWN
         val actualMode = CellInfoMapper.resolveServingRadioMode(
-            dataNetworkType = dataNetType,
-            serviceStateText = serviceStateText,
+            dataNetworkType = st.dataNetType,
+            serviceStateText = st.serviceStateText,
             observations = mapped,
-            carrierGroup = resolvedSimGroup,
+            carrierGroup = effectiveGroup,
             nrAllowedByOs = nrAllowed,
-            overrideNetworkType = overrideNetType,
-            extractedNrState = extractedNrState
+            overrideNetworkType = st.overrideNetType,
+            extractedNrState = st.extractedNrState
         )
         val brandingLabel = CellInfoMapper.resolveCarrierBrandingLabel(
-            dataNetworkType = dataNetType,
-            serviceStateText = serviceStateText,
+            dataNetworkType = st.dataNetType,
+            serviceStateText = st.serviceStateText,
             observations = mapped,
-            carrierGroup = resolvedSimGroup,
+            carrierGroup = effectiveGroup,
             nrAllowedByOs = nrAllowed,
-            overrideNetworkType = overrideNetType,
-            extractedNrState = extractedNrState
+            overrideNetworkType = st.overrideNetType,
+            extractedNrState = st.extractedNrState
         )
         val uliOnly = actualMode == ServingRadioMode.LTE_STAR
         val anchorIdx = mapped.indexOfFirst {
@@ -258,25 +349,27 @@ class DualSimCellScanner(private val context: Context) {
                 obs.copy(
                     has5gUliWithoutNr = uliOnly && isLteAnchor,
                     servingBrandingLabel = brandingLabel,
-                    servingRadioMode = actualMode
+                    servingRadioMode = actualMode,
+                    serviceStateNtnActive = st.modemNtn,
+                    isNtnSatellite = obs.isNtnSatellite || st.modemNtn
                 )
             }
         }
         val snapshot = SimSubscriptionSnapshot(
-            subscriptionId = target.subscriptionId,
-            simSlotIndex = target.slotIndex,
-            simCarrierName = infraName,
-            simPlmn = simPlmn,
-            networkPlmn = netPlmn,
-            networkOperatorName = infraName,
+            subscriptionId = prof.subscriptionId,
+            simSlotIndex = prof.slotIndex,
+            simCarrierName = prof.carrierDisplayName,
+            simPlmn = prof.simPlmn,
+            networkPlmn = prof.netPlmn,
+            networkOperatorName = prof.carrierDisplayName,
             dataRatLabel = brandingLabel,
-            selectionState = querySelectionState(tm),
+            selectionState = st.selectionState,
             servingCount = servingCount,
             neighborCount = finalMapped.size - servingCount,
-            isUsingNonTerrestrialNetwork = modemNtn,
+            isUsingNonTerrestrialNetwork = st.modemNtn,
             has5gUliWithoutNr = uliOnly,
             actualRadioMode = actualMode,
-            allowedRats = allowedRats
+            allowedRats = prof.allowedRats
         )
         return snapshot to finalMapped
     }
@@ -440,10 +533,10 @@ class DualSimCellScanner(private val context: Context) {
         }
 
     @SuppressLint("MissingPermission")
-    private fun querySelectionState(tm: TelephonyManager): NetworkSelectionState {
+    private fun querySelectionState(tm: TelephonyManager, serviceState: ServiceState?): NetworkSelectionState {
         val mode = runCatching { tm.networkSelectionMode }
             .getOrDefault(TelephonyManager.NETWORK_SELECTION_MODE_UNKNOWN)
-        val manualFlag = runCatching { tm.serviceState?.isManualSelection }.getOrNull()
+        val manualFlag = runCatching { serviceState?.isManualSelection }.getOrNull()
         return ScanModeEvaluator.mapAndroidSelectionMode(mode, manualFlag)
     }
 }

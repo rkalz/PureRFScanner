@@ -11,6 +11,8 @@ import com.example.purerfscanner.rf.PlmnRegistry
 enum class SimFilter { ALL, SIM_1, SIM_2 }
 enum class RoleFilter { ALL, SERVING, NEIGHBORS }
 
+private const val MISSING_DBM_SORT_FLOOR = -9999
+
 data class MnoAntennaGroup(
     val carrierGroup: CarrierGroup,
     val displayName: String,
@@ -59,6 +61,7 @@ fun groupAndSortAntennae(
     if (cells.isEmpty()) return emptyList()
 
     val connectedBySub = subscriptions
+        .filter { it.servingCount > 0 || !it.networkPlmn.isNullOrBlank() }
         .mapNotNull { it.networkPlmn }
         .mapNotNull { PlmnRegistry.resolve(it)?.group }
         .toSet()
@@ -69,7 +72,8 @@ fun groupAndSortAntennae(
             val sortedCells = groupCells.sortedWith(
                 compareBy<ResolvedAntennaCell>(
                     { servingRank(it) },
-                    { -(it.raw.primaryDbm ?: Int.MIN_VALUE) },
+                    { -(it.raw.primaryDbm ?: MISSING_DBM_SORT_FLOOR) },
+                    { if (it.raw.arfcn != null) 0 else 1 },
                     { it.raw.rat.ordinal },
                     { it.inference.spectrum?.bandNumber ?: Int.MAX_VALUE },
                     { it.raw.pciOrCode ?: Int.MAX_VALUE }
@@ -97,7 +101,7 @@ fun groupAndSortAntennae(
         .sortedWith(
             compareBy<MnoAntennaGroup>(
                 { !it.isConnected },
-                { -(it.strongestDbm ?: Int.MIN_VALUE) },
+                { -(it.strongestDbm ?: MISSING_DBM_SORT_FLOOR) },
                 { it.displayName }
             )
         )

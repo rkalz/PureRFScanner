@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.purerfscanner.BuildConfig
 import com.example.purerfscanner.model.FrequencyCacheEntry
 import com.example.purerfscanner.model.InferenceTier
+import com.example.purerfscanner.model.NetworkSelectionState
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
 import com.example.purerfscanner.model.ScanModeAssessment
@@ -57,7 +58,7 @@ data class PureRfUiState(
     val roleFilter: RoleFilter = RoleFilter.ALL,
     val ratFilter: RatType? = null,
     val tierFilter: InferenceTier? = null,
-    val deduplicateCrossSimTwins: Boolean = false,
+    val deduplicateCrossSimTwins: Boolean = true,
     val continuousScanEnabled: Boolean = false,
     val shizuku: ShizukuUiSnapshot = ShizukuUiSnapshot()
 )
@@ -98,7 +99,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             stopShizukuRilSweep()
         }
         shizukuController.onServiceBoundReady = {
-            if (scanner.hasRequiredPermissions() && (isAppInForeground || canRunInBackgroundNow( true))) {
+            if (scanner.hasRequiredPermissions() && (isAppInForeground || canRunInBackgroundNow(true))) {
                 startShizukuRilSweepAndMonitor()
             }
         }
@@ -147,11 +148,6 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /**
-     * Invoked from `MainActivity.onPause()` while the process is still in `PROCESS_STATE_TOP`
-     * so Android 14–17 allows promoting the location-typed Foreground Service for active manual scans.
-     * Continuous mode is never promoted to run in the background.
-     */
     fun onAppPausing() {
         if (canRunInBackgroundNow()) {
             publishBackgroundProgressNotification()
@@ -167,7 +163,6 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
 
-        // Continuous mode (or non-manual state) is strictly forbidden in the background
         manualBackgroundEligible = false
         RfSweepForegroundService.stopProgress(appContext)
         manualScanJob?.cancel()
@@ -224,11 +219,11 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         sweepMonitorJob?.cancel()
         sweepMonitorJob = viewModelScope.launch(Dispatchers.IO) {
             val stateSnap = _uiState.value
-            val primarySub = stateSnap.subscriptions.firstOrNull()
-            val subId = primarySub?.subscriptionId
+            val sweepSub = pickPreferredRilSweepSub(stateSnap.subscriptions)
+            val subId = sweepSub?.subscriptionId
                 ?: SubscriptionManager.getDefaultSubscriptionId()
             val allowedHint = shizukuController.state.value.allowedRatsBySub[subId]
-                ?: primarySub?.allowedRats
+                ?: sweepSub?.allowedRats
                 ?: stateSnap.allowedRats
             shizukuController.startRilAllCarrierSweep(
                 subId = subId,
@@ -260,7 +255,6 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
 
-            // Single-sweep safety ceiling reached
             if (isActive && !_uiState.value.continuousScanEnabled) {
                 shizukuController.stopRilSweep()
                 executeLiveSnapshot(blockingModemWait = false)
@@ -325,7 +319,9 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 it.ratLabel.contains("NR", ignoreCase = true) &&
                     it.statusLabel.contains("Serving", ignoreCase = true)
             }
-            val singleActiveSub = live.subscriptions.size == 1
+            val singleConnectedSub = live.subscriptions.count {
+                it.servingCount > 0 || !it.networkPlmn.isNullOrBlank()
+            } == 1
             val effectiveSubs = live.subscriptions.map { sub ->
                 val privAllowed = bundle.allowedRatsBySub[sub.subscriptionId] ?: sub.allowedRats
                 val subObs = live.observations.filter {
@@ -333,7 +329,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 }
                 val serving = subObs.count { it.isServingOrRegistered }
                 val nrStillAllowed = RatType.NR in privAllowed
-                val physProvesNsa = singleActiveSub && hasActiveNrPhys && nrStillAllowed &&
+                val physProvesNsa = singleConnectedSub && serving > 0 && hasActiveNrPhys && nrStillAllowed &&
                     sub.actualRadioMode == ServingRadioMode.LTE_STAR
                 val nextMode = when {
                     physProvesNsa -> ServingRadioMode.NR_NSA
@@ -370,9 +366,9 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 else -> PreferredNetworkFilter.ALL_RATS
             }.ifEmpty { PreferredNetworkFilter.ALL_RATS }
 
-            val primarySub = effectiveSubs.firstOrNull()
-            val sweepSubId = primarySub?.subscriptionId ?: SubscriptionManager.getDefaultSubscriptionId()
-            val sweepSlot = primarySub?.simSlotIndex ?: 0
+            val sweepSub = pickPreferredRilSweepSub(effectiveSubs)
+            val sweepSubId = sweepSub?.subscriptionId ?: SubscriptionManager.getDefaultSubscriptionId()
+            val sweepSlot = sweepSub?.simSlotIndex ?: 0
 
             val resolved = ObservationFusion.fuseAndResolve(
                 subscriptions = effectiveSubs,
@@ -467,6 +463,11 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
             }
         }
     }
+
+    private fun pickPreferredRilSweepSub(subs: List<SimSubscriptionSnapshot>): SimSubscriptionSnapshot? =
+        subs.firstOrNull { it.selectionState == NetworkSelectionState.MANUAL }
+            ?: subs.firstOrNull { it.servingCount > 0 || !it.networkPlmn.isNullOrBlank() }
+            ?: subs.firstOrNull()
 
     fun buildPlainTextReport(): String =
         RfReportFormatter.format(_uiState.value, BuildConfig.VERSION_NAME)

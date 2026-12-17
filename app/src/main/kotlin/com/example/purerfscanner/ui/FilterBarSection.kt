@@ -50,13 +50,15 @@ internal fun FilterAndSummaryBar(
                 letterSpacing = 0.8.sp,
                 fontFamily = FontFamily.Monospace
             )
-            Text(
-                text = if (state.deduplicateCrossSimTwins) "Dedup: ON" else "Per-SIM",
-                color = RfColors.AccentSky,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.clickable(onClick = onToggleDedup)
-            )
+            if (state.subscriptions.size > 1) {
+                Text(
+                    text = if (state.deduplicateCrossSimTwins) "Dedup: ON" else "Per-SIM",
+                    color = RfColors.AccentSky,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(onClick = onToggleDedup)
+                )
+            }
         }
 
         Row(

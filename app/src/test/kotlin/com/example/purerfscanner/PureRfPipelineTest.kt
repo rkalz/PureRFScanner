@@ -818,5 +818,92 @@ class PureRfPipelineTest {
         assertEquals(listOf("312-580", "313-390"), fusedMvno.inference.mocnPlmns)
         assertTrue(fusedMvno.inference.reasoning.contains("312-580 (Google Fi)"))
         assertTrue(fusedMvno.inference.reasoning.contains("313-390 (Optimum Mobile)"))
+
+        // Dual-SIM device-wide CellInfo partitioning: uncamped Manual SIM 1 (T-Mobile) never steals
+        // SIM 2's (Verizon) serving LTE B13 cell, preventing duplicate PRIMARY B13 cards
+        val sim1UncampedTmo = com.example.purerfscanner.rf.SimSlotProfile(
+            subscriptionId = 3,
+            slotIndex = 0,
+            carrierDisplayName = "T-Mobile",
+            isWwanRegistered = false,
+            simPlmn = "310-240",
+            netPlmn = null,
+            simGroup = CarrierGroup.TMOBILE,
+            netGroup = null,
+            isManualSelection = true,
+            has5gOrNrData = false,
+            allowedRats = RatType.entries.toSet()
+        )
+        val sim2CampedVzw = com.example.purerfscanner.rf.SimSlotProfile(
+            subscriptionId = 4,
+            slotIndex = 1,
+            carrierDisplayName = "Verizon",
+            isWwanRegistered = true,
+            simPlmn = "311-480",
+            netPlmn = "311-480",
+            simGroup = CarrierGroup.VERIZON,
+            netGroup = CarrierGroup.VERIZON,
+            isManualSelection = false,
+            has5gOrNrData = true,
+            allowedRats = RatType.entries.toSet(),
+            registeredSectors = setOf(com.example.purerfscanner.model.SectorKey(RatType.LTE, 5230, 53))
+        )
+        val vzwPrimaryB13 = sampleObs(
+            slot = 0, rat = RatType.LTE, role = ConnectionRole.PRIMARY_SERVING,
+            mcc = "311", mnc = "480", arfcn = 5230, pci = 53, dbm = -116
+        )
+        val vzwNeighborN5 = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            mcc = "311", mnc = "480", arfcn = 176300, pci = 53, dbm = -122
+        )
+        val dedupedDevicePool = com.example.purerfscanner.rf.DualSimCellAttributor.deduplicateDeviceObservations(
+            listOf(vzwPrimaryB13, vzwPrimaryB13.copy(simSlotIndex = 1), vzwNeighborN5)
+        )
+        assertEquals(2, dedupedDevicePool.size)
+        val attributed = com.example.purerfscanner.rf.DualSimCellAttributor.attributeToSimSlots(
+            dedupedPool = dedupedDevicePool,
+            profiles = listOf(sim1UncampedTmo, sim2CampedVzw)
+        )
+        assertEquals(0, attributed.getValue(3).count { it.isServingOrRegistered })
+        assertEquals(1, attributed.getValue(4).count { it.isServingOrRegistered })
+        assertEquals(1, attributed.getValue(4).single { it.isServingOrRegistered }.simSlotIndex)
+
+        // Cross-slot RIL deduplication & bandless 5G [PLMN] stub suppression + null-dBm sort overflow check
+        val rilDupVzwB13OnSlot0 = sampleObs(
+            slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR,
+            mcc = "311", mnc = "480", arfcn = 5230, pci = 53, dbm = -117, fromRil = true
+        )
+        val rilTmoRealB2 = sampleObs(
+            slot = 0, rat = RatType.LTE, role = ConnectionRole.NEIGHBOR,
+            mcc = "310", mnc = "260", arfcn = 925, pci = 386, dbm = -129, fromRil = true
+        )
+        val rilTmoBandlessStub = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            mcc = "310", mnc = "260", arfcn = null, pci = null, dbm = null, fromRil = true
+        )
+        val dualSubs = listOf(
+            SimSubscriptionSnapshot(3, 0, "T-Mobile", "310-240", null, "T-Mobile", "No Service", NetworkSelectionState.MANUAL, 0, 0),
+            SimSubscriptionSnapshot(4, 1, "Verizon", "311-480", "311-480", "Verizon", "5G", NetworkSelectionState.AUTO, 1, 1)
+        )
+        val dualFused = ObservationFusion.fuseAndResolve(
+            subscriptions = dualSubs,
+            liveObservations = attributed.values.flatten(),
+            rilObservations = listOf(rilDupVzwB13OnSlot0, rilTmoRealB2, rilTmoBandlessStub),
+            operatorObservations = emptyList(),
+            physicalChannels = emptyList(),
+            engine = engine,
+            scannedAtEpochMs = 1_700_000_000_000L
+        )
+        // Only ONE Verizon B13 cell (SIM 2's live PCell), and T-Mobile's bandless 5G [PLMN] stub is suppressed
+        assertEquals(1, dualFused.count { it.raw.arfcn == 5230 })
+        assertEquals(1, dualFused.single { it.raw.arfcn == 5230 }.raw.simSlotIndex)
+        assertFalse(dualFused.any { it.inference.primaryGroup == CarrierGroup.TMOBILE && it.raw.arfcn == null })
+
+        // Even when a null-dBm cell exists alongside a -129 dBm cell, -129 dBm sorts FIRST (no -Int.MIN_VALUE overflow)
+        val nullDbmGroup = groupAndSortAntennae(
+            engine.processScanBatch(listOf(rilTmoBandlessStub, rilTmoRealB2))
+        ).single()
+        assertEquals(-129, nullDbmGroup.cells.first().raw.primaryDbm)
+        assertEquals(null, nullDbmGroup.cells.last().raw.primaryDbm)
     }
 }
