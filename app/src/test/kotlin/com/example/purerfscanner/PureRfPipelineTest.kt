@@ -370,12 +370,20 @@ class PureRfPipelineTest {
     @Test
     fun rilSweepCatalogAndIpcCodec_validateAllStagesAndWireRoundTrips() {
         val stages = RilSweepCatalog.stages
-        assertEquals(25, stages.size)
+        assertEquals(29, stages.size)
         assertEquals(RilPhase.entries.toSet(), stages.values.map { it.phase }.toSet())
         for (stage in stages.values) {
             stage.onCompleteId?.let { assertNotNull("Missing onComplete target $it", stages[it]) }
             stage.onErrorId?.let { assertNotNull("Missing onError target $it", stages[it]) }
             assertTrue(stage.bands.isNotEmpty())
+            assertTrue("Stage ${stage.id} exceeds AOSP MAX_BANDS=8", stage.bands.size <= 8)
+            assertTrue("Stage ${stage.id} exceeds AOSP MAX_CHANNELS=32", stage.channels.size <= 32)
+            for (ch in stage.channels) {
+                assertNotNull(
+                    "Channel $ch in stage ${stage.id} does not belong to declared bands ${stage.bands}",
+                    stage.matchDeclaredBandForChannel(ch)
+                )
+            }
         }
 
         val wire = RilIpcCodec.encodeScanStatus(
@@ -463,15 +471,16 @@ class PureRfPipelineTest {
         assertFalse(RatType.NR in com.example.purerfscanner.rf.PreferredNetworkFilter.legacyModeToAllowedRats(10))
         assertEquals(setOf(RatType.NR), com.example.purerfscanner.rf.PreferredNetworkFilter.legacyModeToAllowedRats(23))
 
-        // Walking the 25-stage RIL DAG happy-path spine in LTE-only mode visits all 9 primary EUTRAN stages and 0 NGRAN stages
+        // Walking the RIL DAG happy-path spine in LTE-only mode visits all 8 primary EUTRAN stages and 0 NGRAN stages
         val walkedLteStages = mutableListOf<com.example.purerfscanner.shizuku.RilStage>()
         var curr = RilSweepCatalog.firstEnabledStage(lteAllowed)
         while (curr != null) {
             walkedLteStages += curr
             curr = RilSweepCatalog.nextEnabledStage(curr.onCompleteId, lteAllowed)
         }
-        assertEquals(9, walkedLteStages.size)
+        assertEquals(8, walkedLteStages.size)
         assertTrue(walkedLteStages.all { it.accessRat.ratType == RatType.LTE })
+        assertTrue(walkedLteStages.any { it.id == "p1_lte_av_ch" && it.channels.containsAll(listOf(5230, 5330, 9820)) })
         assertEquals("p2_starlink_b25_full", RilSweepCatalog.nextEnabledStage("p2_starlink_b25_full", lteAllowed)?.id)
         assertFalse(RilPhase.NR_SUB3.isEnabledFor(lteAllowed))
         assertFalse(RilPhase.NR_CBAND.isEnabledFor(lteAllowed))
@@ -606,8 +615,8 @@ class PureRfPipelineTest {
         assertEquals(2, tmoWins.size)
         assertTrue(tmoWins[0].endFrac < tmoWins[1].startFrac)
 
-        // Disjoint 3-cluster stage: AT&T/Verizon LTE (700/850 MHz + 2.3 GHz B30 + 3.6 GHz B48) -> 3 separate sweep bars
-        val avLte = RilSweepCatalog.stages.getValue("p1_lte_foreign_excl")
+        // Disjoint 3-cluster stage: AT&T/Verizon pinpoint LTE channels (700/850 MHz + 2.3 GHz B30 + 3.6 GHz B48) -> 3 separate sweep bars
+        val avLte = RilSweepCatalog.stages.getValue("p1_lte_av_ch")
         val avWins = com.example.purerfscanner.ui.computeSweepWindows(avLte.downlinkMhzRanges())
         assertEquals(3, avWins.size)
         assertTrue(avWins[0].endFrac < avWins[1].startFrac && avWins[1].endFrac < avWins[2].startFrac)

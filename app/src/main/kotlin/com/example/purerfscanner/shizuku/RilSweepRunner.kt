@@ -339,7 +339,7 @@ internal class RilSweepRunner {
             activeScanId = scanId
             appendTrace("Run[${stage.shortTag}](id=$scanId)")
 
-            if (stage.dwellSec in 8..90) {
+            if (stage.dwellSec in 4..90) {
                 callbackHandler.postDelayed({
                     if (sweepGeneration == gen && activeScanId == scanId && activeStageId == stage.id) {
                         appendTrace("StepAdv[${stage.shortTag}](${stage.dwellSec}s)")

@@ -7,6 +7,7 @@ import com.example.purerfscanner.model.RilPhase
 import com.example.purerfscanner.rf.PreferredNetworkFilter
 import com.example.purerfscanner.rf.RfResourceTables
 import com.example.purerfscanner.rf.RfResourceTables.nullIfDash
+import com.example.purerfscanner.rf.SpectrumCatalog
 import com.example.purerfscanner.rf.SpectrumMath
 
 enum class RilAccessRat(
@@ -30,13 +31,67 @@ data class RilStage(
     val label: String,
     val maxSearchSec: Int = 60
 ) {
-    fun toRadioAccessSpecifiers(): Array<RadioAccessSpecifier> = arrayOf(
-        RadioAccessSpecifier(
-            accessRat.androidAccessNetworkType,
-            bands.toIntArray(),
-            channels.toIntArray()
-        )
-    )
+    /**
+     * Builds AOSP-compliant [RadioAccessSpecifier] entries (`<= 8` specifiers, `<= 32` total channels).
+     * When a pinpoint channel stage spans multiple 3GPP bands, channels are partitioned per band so
+     * every specifier contains a single band and strictly valid EARFCNs/NR-ARFCNs for that band.
+     */
+    fun toRadioAccessSpecifiers(): Array<RadioAccessSpecifier> {
+        if (channels.isEmpty() || bands.size <= 1) {
+            return arrayOf(
+                RadioAccessSpecifier(
+                    accessRat.androidAccessNetworkType,
+                    bands.toIntArray(),
+                    channels.toIntArray()
+                )
+            )
+        }
+        val channelsByBand = LinkedHashMap<Int, MutableList<Int>>()
+        for (b in bands) channelsByBand[b] = ArrayList()
+        for (ch in channels) {
+            val matchedBand = matchDeclaredBandForChannel(ch, channelsByBand.keys)
+            if (matchedBand != null) {
+                channelsByBand.getValue(matchedBand).add(ch)
+            }
+        }
+        val grouped = channelsByBand.entries
+            .filter { it.value.isNotEmpty() }
+            .map { (band, chList) ->
+                RadioAccessSpecifier(
+                    accessRat.androidAccessNetworkType,
+                    intArrayOf(band),
+                    chList.distinct().toIntArray()
+                )
+            }
+        return if (grouped.isNotEmpty()) {
+            grouped.toTypedArray()
+        } else {
+            arrayOf(
+                RadioAccessSpecifier(
+                    accessRat.androidAccessNetworkType,
+                    bands.toIntArray(),
+                    channels.toIntArray()
+                )
+            )
+        }
+    }
+
+    internal fun matchDeclaredBandForChannel(channel: Int, allowedBands: Set<Int> = bands.toSet()): Int? =
+        when (accessRat) {
+            RilAccessRat.EUTRAN -> SpectrumCatalog.lteBands
+                .firstOrNull { it.band in allowedBands && channel in it.nStart..it.nEnd }
+                ?.band
+            RilAccessRat.NGRAN -> {
+                val mhz = SpectrumMath.nrArfcnToMhz(channel)
+                if (mhz == null) {
+                    null
+                } else {
+                    SpectrumCatalog.nrBands
+                        .firstOrNull { it.band in allowedBands && mhz in it.minMhz..it.maxMhz }
+                        ?.band
+                }
+            }
+        }
 
     fun downlinkMhzRanges(): List<ClosedFloatingPointRange<Double>> {
         if (channels.isNotEmpty()) {

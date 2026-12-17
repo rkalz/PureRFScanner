@@ -1,10 +1,17 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.8.9`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.0`), why each occurred, and how it was resolved.
 
 ---
 
-### 0. PLMN Owner Attribution Next to Broadcast Codes (`v2.8.9`)
+### 0. Phase 4 Pinpoint US Block-Center EARFCN Probes Under Strong 5G SA (`v2.9.0`)
+- **Symptom:** In areas with strong 5G SA coverage, terrestrial LTE cells frequently did not appear at all during Phase 4 (`4 · LTE`), even though Phase 1 Starlink LTE (`EARFCN 8665`) succeeded and Phase 4 spent `68s` sweeping `B13/14/17/30/5/48`, `B2`, `B66/4/12`, `B71/25`, and `B41`.
+- **Root Cause:** While `RRC_CONNECTED` on strong 5G SA, live `getAllCellInfo()` suppresses inter-RAT LTE measurements via `s-NonIntraSearch`, and RIL `NetworkScan` throttles `NR -> LTE` retuning gaps—causing full-band blind rasters (~5,200 100 kHz EARFCN steps) to hit the `12–18s` stage dwell cutoff before flushing results, whereas Phase 1 Starlink tuned directly to 5 explicit EARFCNs and finished in ~1–2s.
+- **Fix:** Added 4 pinpoint Phase 4 stages (`p1_lte_av_ch` `8s`, `p1_lte_pcs_ch` `7s`, `p1_lte_aws_ch` `8s`, `p1_lte_tmo_ch` `7s` — `30s` total across 87 exact US FCC block-center EARFCNs, cutting **38s** off every sweep while wiring `onErrorId` to the full-band fallback stages) and partitioned multi-band channel lists into per-band `RadioAccessSpecifier`s (`<= 8` specifiers, `<= 32` channels per request).
+
+---
+
+### 0a. PLMN Owner Attribution Next to Broadcast Codes (`v2.8.9`)
 - **Change:** Added an explicit `plmnOwner` column to `plmns.tsv` and `PlmnRegistry.formatWithOwner()` so every displayed PLMN code renders its registered HNI owner alongside the numeric code—e.g., **`312-190 (T-Mobile)`** and **`310-830 (T-Mobile)`** on **Starlink** Direct-to-Cell beams, **`316-100 (Starlink)`** on Starlink's own HNI, **`313-100 (FirstNet)`** and **`313-340 (Dish)`** on AT&T RAN—across `SIB1 PLMN`, `Extra PLMNs`, SIM cards, RIL diagnostics, and exported reports while keeping physical RAN grouping unchanged.
 
 ---
