@@ -441,16 +441,106 @@ class PureRfPipelineTest {
         assertEquals("LTE", CellInfoMapper.resolveSimDataRatLabel(13, "mNrFrequencyRange=0, nrState=NOT_RESTRICTED", listOf(ltePrimary), nrAllowedByOs = false))
         assertEquals("LTE", CellInfoMapper.resolveSimDataRatLabel(13, "nrState=NONE", listOf(ltePrimary)))
 
+        // Retail Android 13–17 `user` builds mask ServiceState.toString() to `nrState=****` while
+        // TelephonyDisplayInfo reports OVERRIDE_NETWORK_TYPE_NR_NSA (3) or NR_ADVANCED (5)
+        assertEquals(
+            "LTE*",
+            CellInfoMapper.resolveSimDataRatLabel(
+                dataNetworkType = 13,
+                serviceStateText = "{mDomain=PS, accessNetworkTechnology=LTE, nrState=****}",
+                observations = listOf(ltePrimary),
+                overrideNetworkType = android.telephony.TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA
+            )
+        )
+        assertEquals(
+            "LTE*",
+            CellInfoMapper.resolveSimDataRatLabel(
+                dataNetworkType = 13,
+                serviceStateText = "{mDomain=PS, accessNetworkTechnology=LTE, nrState=****}",
+                observations = listOf(ltePrimary),
+                overrideNetworkType = android.telephony.TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED
+            )
+        )
+        // If Shizuku PhysicalChannelConfig confirms an active serving NR carrier, upgrade to 5G NSA instead of LTE*
+        assertEquals(
+            "5G NSA",
+            CellInfoMapper.resolveSimDataRatLabel(
+                dataNetworkType = 13,
+                serviceStateText = "{mDomain=PS, accessNetworkTechnology=LTE, nrState=****}",
+                observations = listOf(ltePrimary),
+                overrideNetworkType = android.telephony.TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA,
+                hasActiveNrPhysChannel = true
+            )
+        )
+
         assertTrue(CellInfoMapper.isNrUliWithoutActiveNr(13, "nrState=NOT_RESTRICTED", listOf(ltePrimary)))
+        assertTrue(
+            CellInfoMapper.isNrUliWithoutActiveNr(
+                dataNetworkType = 13,
+                serviceStateText = "nrState=****",
+                observations = listOf(ltePrimary),
+                overrideNetworkType = android.telephony.TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA
+            )
+        )
         assertFalse(CellInfoMapper.isNrUliWithoutActiveNr(13, "nrState=CONNECTED", listOf(ltePrimary, nrSecondary)))
 
+        // Surface branding matches status bar ("5G" / "5GUC" / "5GE") while expanded Radio Mode specifies 5G SA, 5G NSA, or LTE*
+        assertEquals(
+            "5G",
+            CellInfoMapper.resolveCarrierBrandingLabel(
+                dataNetworkType = 13,
+                serviceStateText = "nrState=****",
+                observations = listOf(ltePrimary),
+                carrierGroup = CarrierGroup.TMOBILE,
+                overrideNetworkType = android.telephony.TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA
+            )
+        )
+        assertEquals(
+            "5GUC",
+            CellInfoMapper.resolveCarrierBrandingLabel(
+                dataNetworkType = 13,
+                serviceStateText = "nrState=****",
+                observations = listOf(ltePrimary, nrSecondary),
+                carrierGroup = CarrierGroup.TMOBILE,
+                overrideNetworkType = android.telephony.TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED
+            )
+        )
+
         val engine = PureRfInferenceEngine()
-        val uliCell = engine.processScanBatch(listOf(ltePrimary.copy(has5gUliWithoutNr = true))).single()
-        val plainCell = engine.processScanBatch(listOf(ltePrimary)).single()
+        val uliCell = engine.processScanBatch(
+            listOf(
+                ltePrimary.copy(
+                    has5gUliWithoutNr = true,
+                    servingBrandingLabel = "5G",
+                    servingRadioMode = com.example.purerfscanner.model.ServingRadioMode.LTE_STAR
+                )
+            )
+        ).single()
+        val nsaAnchorCell = engine.processScanBatch(
+            listOf(
+                ltePrimary.copy(
+                    servingBrandingLabel = "5GUC",
+                    servingRadioMode = com.example.purerfscanner.model.ServingRadioMode.NR_NSA
+                ),
+                nrSecondary.copy(
+                    servingBrandingLabel = "5GUC",
+                    servingRadioMode = com.example.purerfscanner.model.ServingRadioMode.NR_NSA
+                )
+            )
+        )
+        val plainCell = engine.processScanBatch(
+            listOf(ltePrimary.copy(servingBrandingLabel = "LTE", servingRadioMode = com.example.purerfscanner.model.ServingRadioMode.LTE))
+        ).single()
+
         val uliRows = com.example.purerfscanner.ui.buildTelemetryRows(uliCell)
+        val nsaLteRows = com.example.purerfscanner.ui.buildTelemetryRows(nsaAnchorCell.first { it.raw.rat == RatType.LTE })
+        val nsaNrRows = com.example.purerfscanner.ui.buildTelemetryRows(nsaAnchorCell.first { it.raw.rat == RatType.NR })
         val plainRows = com.example.purerfscanner.ui.buildTelemetryRows(plainCell)
-        assertTrue(uliRows.contains("5G ULI" to "SIB2 Idle (No NR)"))
-        assertFalse(plainRows.any { it.first == "5G ULI" })
+
+        assertTrue(uliRows.contains("Radio Mode" to "LTE* (5G ULI · No NR)"))
+        assertTrue(nsaLteRows.contains("Radio Mode" to "5G NSA (LTE Anchor)"))
+        assertTrue(nsaNrRows.contains("Radio Mode" to "5G NSA (NR Carrier)"))
+        assertTrue(plainRows.contains("Radio Mode" to "LTE"))
     }
 
     @Test

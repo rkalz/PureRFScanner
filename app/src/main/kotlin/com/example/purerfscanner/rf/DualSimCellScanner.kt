@@ -7,17 +7,30 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.telephony.CellInfo
+import android.telephony.PhoneStateListener
 import android.telephony.SubscriptionInfo
 import android.telephony.SubscriptionManager
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyDisplayInfo
 import android.telephony.TelephonyManager
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
+import com.example.purerfscanner.model.CarrierGroup
 import com.example.purerfscanner.model.ConnectionRole
 import com.example.purerfscanner.model.NetworkSelectionState
+import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RawCellObservation
 import com.example.purerfscanner.model.SecurityAuditStatus
+import com.example.purerfscanner.model.ServingRadioMode
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import kotlin.coroutines.resume
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -25,9 +38,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import kotlin.coroutines.resume
 
 data class LiveBasebandScanOutput(
     val subscriptions: List<SimSubscriptionSnapshot>,
@@ -39,7 +49,9 @@ data class LiveBasebandScanOutput(
 
 /**
  * Hardware baseband reader for active Dual-SIM `TelephonyManager` slots.
- * Cell mapping and Shizuku fusion live in `CellInfoMapper` and `ObservationFusion`.
+ * Tracks sticky `TelephonyDisplayInfo` overrides per subscription so surface bars match Android's
+ * status-bar branding (`5GUC`, `5GUW`, `5G+`, `5G`, `5GE`, `LTE`) while expanded details report
+ * true `5G SA`, `5G NSA`, or `LTE*` (`SIB2` `upperLayerIndication-r15` without NR).
  */
 class DualSimCellScanner(private val context: Context) {
 
@@ -56,9 +68,20 @@ class DualSimCellScanner(private val context: Context) {
         val idleFallbackLabel: String
     )
 
+    @RequiresApi(Build.VERSION_CODES.S)
+    private class DisplayInfoCallbackTracker(
+        private val onUpdate: (TelephonyDisplayInfo) -> Unit
+    ) : TelephonyCallback(), TelephonyCallback.DisplayInfoListener {
+        override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+            onUpdate(telephonyDisplayInfo)
+        }
+    }
+
     private val callbackExecutor = Executors.newCachedThreadPool()
     private val latestAsyncCells = ConcurrentHashMap<Int, AsyncCellSnapshot>()
     private val inFlightSinceElapsedMs = ConcurrentHashMap<Int, Long>()
+    private val latestDisplayOverrideBySub = ConcurrentHashMap<Int, Int>()
+    private val displayListenerUnregisterBySub = ConcurrentHashMap<Int, () -> Unit>()
 
     fun hasRequiredPermissions(): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED &&
@@ -147,6 +170,10 @@ class DualSimCellScanner(private val context: Context) {
         }
 
     fun close() {
+        for (unregister in displayListenerUnregisterBySub.values) {
+            runCatching { unregister() }
+        }
+        displayListenerUnregisterBySub.clear()
         runCatching { callbackExecutor.shutdownNow() }
     }
 
@@ -161,6 +188,9 @@ class DualSimCellScanner(private val context: Context) {
         val serviceState = runCatching { tm.serviceState }.getOrNull()
         val modemNtn = runCatching { serviceState?.isUsingNonTerrestrialNetwork ?: false }.getOrDefault(false)
 
+        val resolvedSimGroup = PlmnRegistry.resolve(netPlmn)?.group
+            ?: PlmnRegistry.resolve(simPlmn)?.group
+            ?: CarrierGroup.UNKNOWN
         val infraName = PlmnRegistry.resolve(netPlmn)?.operatorName
             ?: PlmnRegistry.resolve(simPlmn)?.operatorName
             ?: target.idleFallbackLabel
@@ -171,7 +201,11 @@ class DualSimCellScanner(private val context: Context) {
             subId = target.subscriptionId,
             slotIndex = target.slotIndex
         )
+        val displayOverrideDeferred = coroutineScope {
+            async { queryDisplayOverrideNetworkType(target.subscriptionId, tm) }
+        }
         val cellInfos = fetchCellsFastOrBlocking(target.subscriptionId, tm, blockingModemWait)
+        val overrideNetType = displayOverrideDeferred.await()
         val hasExplicitPrimary = cellInfos.any {
             it.cellConnectionStatus == CellInfo.CONNECTION_PRIMARY_SERVING
         }
@@ -190,24 +224,43 @@ class DualSimCellScanner(private val context: Context) {
         val servingCount = mapped.count { it.connectionRole != ConnectionRole.NEIGHBOR }
         val dataNetType = runCatching { tm.dataNetworkType }.getOrDefault(0)
         val serviceStateText = serviceState?.toString()
-        val nrAllowed = com.example.purerfscanner.model.RatType.NR in allowedRats
-        val uliOnly = CellInfoMapper.isNrUliWithoutActiveNr(dataNetType, serviceStateText, mapped, nrAllowed)
-        val finalMapped = if (uliOnly) {
-            val anchorIdx = mapped.indexOfFirst {
-                it.rat == com.example.purerfscanner.model.RatType.LTE &&
-                    it.connectionRole == ConnectionRole.PRIMARY_SERVING
-            }.takeIf { it >= 0 } ?: mapped.indexOfFirst {
-                it.rat == com.example.purerfscanner.model.RatType.LTE && it.isServingOrRegistered
-            }
-            if (anchorIdx >= 0) {
-                mapped.mapIndexed { idx, obs ->
-                    if (idx == anchorIdx) obs.copy(has5gUliWithoutNr = true) else obs
-                }
+        val extractedNrState = CellInfoMapper.extractServiceStateNrState(serviceState)
+        val nrAllowed = RatType.NR in allowedRats
+        val actualMode = CellInfoMapper.resolveServingRadioMode(
+            dataNetworkType = dataNetType,
+            serviceStateText = serviceStateText,
+            observations = mapped,
+            carrierGroup = resolvedSimGroup,
+            nrAllowedByOs = nrAllowed,
+            overrideNetworkType = overrideNetType,
+            extractedNrState = extractedNrState
+        )
+        val brandingLabel = CellInfoMapper.resolveCarrierBrandingLabel(
+            dataNetworkType = dataNetType,
+            serviceStateText = serviceStateText,
+            observations = mapped,
+            carrierGroup = resolvedSimGroup,
+            nrAllowedByOs = nrAllowed,
+            overrideNetworkType = overrideNetType,
+            extractedNrState = extractedNrState
+        )
+        val uliOnly = actualMode == ServingRadioMode.LTE_STAR
+        val anchorIdx = mapped.indexOfFirst {
+            it.rat == RatType.LTE && it.connectionRole == ConnectionRole.PRIMARY_SERVING
+        }.takeIf { it >= 0 } ?: mapped.indexOfFirst {
+            it.rat == RatType.LTE && it.isServingOrRegistered
+        }
+        val finalMapped = mapped.mapIndexed { idx, obs ->
+            if (!obs.isServingOrRegistered) {
+                obs
             } else {
-                mapped
+                val isLteAnchor = idx == anchorIdx
+                obs.copy(
+                    has5gUliWithoutNr = uliOnly && isLteAnchor,
+                    servingBrandingLabel = brandingLabel,
+                    servingRadioMode = actualMode
+                )
             }
-        } else {
-            mapped
         }
         val snapshot = SimSubscriptionSnapshot(
             subscriptionId = target.subscriptionId,
@@ -216,15 +269,77 @@ class DualSimCellScanner(private val context: Context) {
             simPlmn = simPlmn,
             networkPlmn = netPlmn,
             networkOperatorName = infraName,
-            dataRatLabel = CellInfoMapper.resolveSimDataRatLabel(dataNetType, serviceStateText, finalMapped, nrAllowed),
+            dataRatLabel = brandingLabel,
             selectionState = querySelectionState(tm),
             servingCount = servingCount,
             neighborCount = finalMapped.size - servingCount,
             isUsingNonTerrestrialNetwork = modemNtn,
             has5gUliWithoutNr = uliOnly,
+            actualRadioMode = actualMode,
             allowedRats = allowedRats
         )
         return snapshot to finalMapped
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun queryDisplayOverrideNetworkType(subId: Int, tm: TelephonyManager): Int {
+        if (displayListenerUnregisterBySub.containsKey(subId)) {
+            return latestDisplayOverrideBySub[subId] ?: TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE
+        }
+
+        val initialDeferred = CompletableDeferred<Int>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                val tracker = DisplayInfoCallbackTracker { info ->
+                    val overrideType = info.overrideNetworkType
+                    latestDisplayOverrideBySub[subId] = overrideType
+                    initialDeferred.complete(overrideType)
+                }
+                tm.registerTelephonyCallback(callbackExecutor, tracker)
+                val prev = displayListenerUnregisterBySub.putIfAbsent(subId) {
+                    runCatching { tm.unregisterTelephonyCallback(tracker) }
+                }
+                if (prev != null) {
+                    runCatching { tm.unregisterTelephonyCallback(tracker) }
+                }
+            }.onFailure {
+                initialDeferred.complete(TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            runCatching {
+                val mainHandler = Handler(Looper.getMainLooper())
+                mainHandler.post {
+                    runCatching {
+                        val listener = object : PhoneStateListener() {
+                            @Deprecated("Deprecated in API 31")
+                            override fun onDisplayInfoChanged(telephonyDisplayInfo: TelephonyDisplayInfo) {
+                                val overrideType = telephonyDisplayInfo.overrideNetworkType
+                                latestDisplayOverrideBySub[subId] = overrideType
+                                initialDeferred.complete(overrideType)
+                            }
+                        }
+                        tm.listen(listener, PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED)
+                        val prev = displayListenerUnregisterBySub.putIfAbsent(subId) {
+                            mainHandler.post {
+                                runCatching { tm.listen(listener, PhoneStateListener.LISTEN_NONE) }
+                            }
+                        }
+                        if (prev != null) {
+                            runCatching { tm.listen(listener, PhoneStateListener.LISTEN_NONE) }
+                        }
+                    }.onFailure {
+                        initialDeferred.complete(TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE)
+                    }
+                }
+            }.onFailure {
+                initialDeferred.complete(TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE)
+            }
+        }
+
+        return withTimeoutOrNull(250L) { initialDeferred.await() }
+            ?: latestDisplayOverrideBySub[subId]
+            ?: TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE
     }
 
     @SuppressLint("MissingPermission")

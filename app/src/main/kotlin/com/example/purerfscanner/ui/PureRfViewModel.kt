@@ -11,6 +11,7 @@ import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
 import com.example.purerfscanner.model.ScanModeAssessment
 import com.example.purerfscanner.model.SecurityAuditStatus
+import com.example.purerfscanner.model.ServingRadioMode
 import com.example.purerfscanner.model.SimSubscriptionSnapshot
 import com.example.purerfscanner.rf.CellInfoMapper
 import com.example.purerfscanner.rf.DualSimCellScanner
@@ -320,39 +321,48 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 PrivilegedTelemetryBundle(emptyList(), "", emptyList())
             }
 
-            val effectiveSubs = live.subscriptions.map { sub ->
-                val privAllowed = bundle.allowedRatsBySub[sub.subscriptionId]
-                if (privAllowed != null && privAllowed.isNotEmpty() && privAllowed != sub.allowedRats) {
-                    val subObs = live.observations.filter {
-                        it.subscriptionId == sub.subscriptionId && it.rat in privAllowed
-                    }
-                    val serving = subObs.count { it.isServingOrRegistered }
-                    val nrStillAllowed = RatType.NR in privAllowed
-                    sub.copy(
-                        allowedRats = privAllowed,
-                        servingCount = serving,
-                        neighborCount = (subObs.size - serving).coerceAtLeast(0),
-                        has5gUliWithoutNr = sub.has5gUliWithoutNr && nrStillAllowed,
-                        dataRatLabel = if (!nrStillAllowed && sub.dataRatLabel == "LTE*") "LTE" else sub.dataRatLabel
-                    )
-                } else {
-                    sub
-                }
+            val hasActiveNrPhys = bundle.physicalChannels.any {
+                it.ratLabel.contains("NR", ignoreCase = true) &&
+                    it.statusLabel.contains("Serving", ignoreCase = true)
             }
-            val nrDisallowedSubs = effectiveSubs
-                .filter { RatType.NR !in it.allowedRats }
-                .map { it.subscriptionId }
-                .toHashSet()
-            val effectiveLiveObs = if (nrDisallowedSubs.isNotEmpty()) {
-                live.observations.map { obs ->
-                    if (obs.has5gUliWithoutNr && obs.subscriptionId in nrDisallowedSubs) {
-                        obs.copy(has5gUliWithoutNr = false)
-                    } else {
-                        obs
-                    }
+            val singleActiveSub = live.subscriptions.size == 1
+            val effectiveSubs = live.subscriptions.map { sub ->
+                val privAllowed = bundle.allowedRatsBySub[sub.subscriptionId] ?: sub.allowedRats
+                val subObs = live.observations.filter {
+                    it.subscriptionId == sub.subscriptionId && it.rat in privAllowed
                 }
-            } else {
-                live.observations
+                val serving = subObs.count { it.isServingOrRegistered }
+                val nrStillAllowed = RatType.NR in privAllowed
+                val physProvesNsa = singleActiveSub && hasActiveNrPhys && nrStillAllowed &&
+                    sub.actualRadioMode == ServingRadioMode.LTE_STAR
+                val nextMode = when {
+                    physProvesNsa -> ServingRadioMode.NR_NSA
+                    !nrStillAllowed && (sub.actualRadioMode == ServingRadioMode.LTE_STAR || sub.actualRadioMode == ServingRadioMode.NR_NSA) ->
+                        ServingRadioMode.LTE
+                    else -> sub.actualRadioMode
+                }
+                val nextBrand = if (!nrStillAllowed && nextMode == ServingRadioMode.LTE) "LTE" else sub.dataRatLabel
+                sub.copy(
+                    allowedRats = privAllowed,
+                    servingCount = serving,
+                    neighborCount = (subObs.size - serving).coerceAtLeast(0),
+                    has5gUliWithoutNr = nextMode == ServingRadioMode.LTE_STAR,
+                    actualRadioMode = nextMode,
+                    dataRatLabel = nextBrand
+                )
+            }
+            val effectiveSubById = effectiveSubs.associateBy { it.subscriptionId }
+            val effectiveLiveObs = live.observations.map { obs ->
+                val sub = effectiveSubById[obs.subscriptionId]
+                if (sub == null || !obs.isServingOrRegistered) {
+                    obs
+                } else {
+                    obs.copy(
+                        has5gUliWithoutNr = obs.has5gUliWithoutNr && sub.actualRadioMode == ServingRadioMode.LTE_STAR,
+                        servingRadioMode = sub.actualRadioMode,
+                        servingBrandingLabel = sub.dataRatLabel
+                    )
+                }
             }
             val effectiveAllowedRats = when {
                 effectiveSubs.isNotEmpty() -> effectiveSubs.flatMap { it.allowedRats }.toSet()

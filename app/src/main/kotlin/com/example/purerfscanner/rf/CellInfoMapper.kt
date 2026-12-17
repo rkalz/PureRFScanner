@@ -10,11 +10,15 @@ import android.telephony.CellInfoLte
 import android.telephony.CellInfoNr
 import android.telephony.CellInfoWcdma
 import android.telephony.CellSignalStrengthNr
+import android.telephony.NetworkRegistrationInfo
+import android.telephony.ServiceState
+import android.telephony.TelephonyDisplayInfo
 import com.example.purerfscanner.model.AndroidNtRadioTechnology
 import com.example.purerfscanner.model.CarrierGroup
 import com.example.purerfscanner.model.ConnectionRole
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.RawCellObservation
+import com.example.purerfscanner.model.ServingRadioMode
 import com.example.purerfscanner.shizuku.PhysicalChannelRecord
 import com.example.purerfscanner.shizuku.RilIpcCodec
 
@@ -22,6 +26,12 @@ import com.example.purerfscanner.shizuku.RilIpcCodec
  * Pure mapping and sanitization of Android `CellInfo` & Shizuku RIL telemetry into `RawCellObservation`.
  */
 object CellInfoMapper {
+
+    private val NR_CONNECTED_REGEX = Regex("nrState\\s*=\\s*CONNECTED", RegexOption.IGNORE_CASE)
+    private val NR_ULI_REGEX = Regex(
+        "(?:nrState\\s*=\\s*(?:NOT_RESTRICTED|RESTRICTED)|isEndcAvailable\\s*=\\s*true)",
+        RegexOption.IGNORE_CASE
+    )
 
     fun mapCellInfo(
         info: CellInfo,
@@ -81,78 +91,241 @@ object CellInfoMapper {
         }
     }
 
+    internal fun is5gDisplayOverride(overrideNetworkType: Int): Boolean =
+        overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA ||
+            overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE ||
+            overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED
+
+    internal fun extractServiceStateNrState(serviceState: ServiceState?): Int? = runCatching {
+        val regList = serviceState?.networkRegistrationInfoList ?: return@runCatching null
+        var best: Int? = null
+        for (nri in regList) {
+            val state = runCatching {
+                nri.javaClass.getMethod("getNrState").invoke(nri) as? Int
+            }.getOrNull() ?: runCatching {
+                val f = nri.javaClass.getDeclaredField("mNrState")
+                f.isAccessible = true
+                f.getInt(nri)
+            }.getOrNull()
+            if (state != null && state > (best ?: -1)) {
+                best = state
+            }
+        }
+        best
+    }.getOrNull()
+
     /**
-     * True when the SIM is camped purely on LTE (no active NR carrier) while the LTE tower
-     * broadcasts 3GPP `SIB2` `upperLayerIndication-r15` (`nrState=NOT_RESTRICTED` / `RESTRICTED`).
+     * True when the SIM is camped purely on LTE (no active NR carrier) while Android displays a 5G
+     * status-bar icon via `TelephonyDisplayInfo` (`OVERRIDE_NETWORK_TYPE_NR_NSA` / `NR_ADVANCED`)
+     * or `ServiceState` `SIB2` `upperLayerIndication-r15` (retail `user` builds mask
+     * `NetworkRegistrationInfo.toString()` to `nrState=****`, so `overrideNetworkType` is primary).
      */
     internal fun isNrUliWithoutActiveNr(
         dataNetworkType: Int,
         serviceStateText: String?,
         observations: List<RawCellObservation>,
-        nrAllowedByOs: Boolean = true
+        nrAllowedByOs: Boolean = true,
+        overrideNetworkType: Int = TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE,
+        extractedNrState: Int? = null,
+        hasActiveNrPhysChannel: Boolean = false
     ): Boolean {
         if (!nrAllowedByOs) return false
         if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) return false
         val serving = observations.filter { it.isServingOrRegistered }
         val hasAnyNr = serving.any { it.rat == RatType.NR } ||
-            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR ||
+            hasActiveNrPhysChannel
         val hasServingLte = serving.any { it.rat == RatType.LTE } ||
             dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE
         if (!hasServingLte || hasAnyNr) return false
 
-        val nrConnected = serviceStateText?.contains("nrState=CONNECTED", ignoreCase = true) == true
+        val nrConnected = extractedNrState == NetworkRegistrationInfo.NR_STATE_CONNECTED ||
+            (serviceStateText != null && NR_CONNECTED_REGEX.containsMatchIn(serviceStateText))
         if (nrConnected) return false
 
-        return serviceStateText != null && (
-            serviceStateText.contains("nrState=NOT_RESTRICTED", ignoreCase = true) ||
-                serviceStateText.contains("nrState=RESTRICTED", ignoreCase = true)
-            )
+        if (is5gDisplayOverride(overrideNetworkType)) return true
+        if (extractedNrState == NetworkRegistrationInfo.NR_STATE_NOT_RESTRICTED ||
+            extractedNrState == NetworkRegistrationInfo.NR_STATE_RESTRICTED
+        ) {
+            return true
+        }
+        return serviceStateText != null && NR_ULI_REGEX.containsMatchIn(serviceStateText)
     }
 
     /**
-     * Resolves a compact baseband data RAT label (`5G SA`, `5G NSA`, `LTE*`, `LTE`)
-     * by combining `TelephonyManager.getDataNetworkType()`, `ServiceState` `nrState`, and live
-     * serving `CellInfo` RATs—marking `LTE*` when Android's status bar shows `5G` purely from
-     * LTE `SIB2` `upperLayerIndication-r15` without an active NR carrier.
+     * Resolves the true underlying radio connection architecture (`5G SA`, `5G NSA`, `LTE*`, `LTE`, etc.)
+     * shown in expanded cell details and diagnostic reports.
      */
-    internal fun resolveSimDataRatLabel(
+    internal fun resolveServingRadioMode(
         dataNetworkType: Int,
         serviceStateText: String?,
         observations: List<RawCellObservation>,
-        nrAllowedByOs: Boolean = true
-    ): String {
-        if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) {
-            return "Wi-Fi Calling (IWLAN)"
-        }
+        carrierGroup: CarrierGroup = CarrierGroup.UNKNOWN,
+        nrAllowedByOs: Boolean = true,
+        overrideNetworkType: Int = TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE,
+        extractedNrState: Int? = null,
+        hasActiveNrPhysChannel: Boolean = false
+    ): ServingRadioMode {
         val serving = observations.filter { it.isServingOrRegistered }
         val hasPrimaryNr = serving.any { it.rat == RatType.NR && it.connectionRole == ConnectionRole.PRIMARY_SERVING }
-        val hasAnyNr = serving.any { it.rat == RatType.NR }
-        val hasServingLte = serving.any { it.rat == RatType.LTE }
-        val nrConnected = serviceStateText?.contains("nrState=CONNECTED", ignoreCase = true) == true
+        val hasAnyNr = serving.any { it.rat == RatType.NR } || hasActiveNrPhysChannel
+        val servingLteCells = serving.filter { it.rat == RatType.LTE }
+        val hasServingLte = servingLteCells.isNotEmpty()
+        val nrConnected = extractedNrState == NetworkRegistrationInfo.NR_STATE_CONNECTED ||
+            (serviceStateText != null && NR_CONNECTED_REGEX.containsMatchIn(serviceStateText))
 
         return when {
-            hasPrimaryNr || (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && !hasServingLte) ->
-                "5G SA"
+            nrAllowedByOs && (hasPrimaryNr || (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && !hasServingLte)) ->
+                ServingRadioMode.NR_SA
             nrAllowedByOs && (
                 (hasServingLte && hasAnyNr) ||
                     (hasServingLte && nrConnected) ||
                     (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_NR && hasServingLte)
                 ) ->
-                "5G NSA"
-            isNrUliWithoutActiveNr(dataNetworkType, serviceStateText, observations, nrAllowedByOs) ->
-                "LTE*"
-            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE || hasServingLte ->
-                "LTE"
+                ServingRadioMode.NR_NSA
+            isNrUliWithoutActiveNr(
+                dataNetworkType = dataNetworkType,
+                serviceStateText = serviceStateText,
+                observations = observations,
+                nrAllowedByOs = nrAllowedByOs,
+                overrideNetworkType = overrideNetworkType,
+                extractedNrState = extractedNrState,
+                hasActiveNrPhysChannel = hasActiveNrPhysChannel
+            ) ->
+                ServingRadioMode.LTE_STAR
+            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_LTE || hasServingLte -> {
+                val isAtt5Ge = carrierGroup == CarrierGroup.ATT && (
+                    overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_ADVANCED_PRO ||
+                        servingLteCells.any { cell ->
+                            val spec = SpectrumMath.resolve(cell.rat, cell.arfcn, cell.reportedBands)
+                            SpectrumMath.carrierRatLabel(RatType.LTE, CarrierGroup.ATT, spec?.bandNumber, spec?.downlinkMhz) == "5GE"
+                        }
+                    )
+                when {
+                    isAtt5Ge -> ServingRadioMode.LTE_5GE
+                    servingLteCells.size > 1 || overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA ->
+                        ServingRadioMode.LTE_CA
+                    else -> ServingRadioMode.LTE
+                }
+            }
             dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSPAP ||
                 dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSPA ||
                 dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_HSDPA ||
-                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_UMTS ->
-                "WCDMA / HSPA+"
-            dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_EDGE ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_UMTS ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_EDGE ||
                 dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GPRS ||
-                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GSM ->
-                "GSM / EDGE"
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GSM ||
+                serving.any { it.rat == RatType.WCDMA || it.rat == RatType.GSM } ->
+                ServingRadioMode.LEGACY
+            else -> ServingRadioMode.IDLE
+        }
+    }
+
+    /**
+     * Resolves the status-bar carrier branding label (`5GUC`, `5GUW`, `5G+`, `5G`, `5GE`, `LTE+`, `LTE`)
+     * displayed on the SIM card and primary serving band bar so the surface UI matches the phone's
+     * status bar while expanded details specify `5G SA`, `5G NSA`, or `LTE*`.
+     */
+    internal fun resolveCarrierBrandingLabel(
+        dataNetworkType: Int,
+        serviceStateText: String?,
+        observations: List<RawCellObservation>,
+        carrierGroup: CarrierGroup = CarrierGroup.UNKNOWN,
+        nrAllowedByOs: Boolean = true,
+        overrideNetworkType: Int = TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE,
+        extractedNrState: Int? = null,
+        hasActiveNrPhysChannel: Boolean = false
+    ): String {
+        if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) {
+            return "Wi-Fi Calling"
+        }
+        val mode = resolveServingRadioMode(
+            dataNetworkType = dataNetworkType,
+            serviceStateText = serviceStateText,
+            observations = observations,
+            carrierGroup = carrierGroup,
+            nrAllowedByOs = nrAllowedByOs,
+            overrideNetworkType = overrideNetworkType,
+            extractedNrState = extractedNrState,
+            hasActiveNrPhysChannel = hasActiveNrPhysChannel
+        )
+        val serving = observations.filter { it.isServingOrRegistered }
+        val effectiveGroup = if (carrierGroup.isConcreteOperator) {
+            carrierGroup
+        } else {
+            serving.firstNotNullOfOrNull { PlmnRegistry.resolve(it.primaryPlmn ?: it.registeredNetworkPlmn)?.group }
+                ?: CarrierGroup.UNKNOWN
+        }
+
+        val nrPlusBrand = when (effectiveGroup) {
+            CarrierGroup.TMOBILE -> "5GUC"
+            CarrierGroup.VERIZON -> "5GUW"
+            CarrierGroup.ATT -> "5G+"
+            else -> "5G+"
+        }
+
+        if (mode == ServingRadioMode.NR_SA || mode == ServingRadioMode.NR_NSA || mode == ServingRadioMode.LTE_STAR) {
+            val isNrAdvancedOverride =
+                overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED ||
+                    overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA_MMWAVE
+            val hasUpperMidOrHighNr = serving.any { cell ->
+                if (cell.rat != RatType.NR) return@any false
+                val spec = SpectrumMath.resolve(cell.rat, cell.arfcn, cell.reportedBands)
+                SpectrumMath.carrierRatLabel(RatType.NR, effectiveGroup, spec?.bandNumber, spec?.downlinkMhz) != "5G"
+            }
+            return if (isNrAdvancedOverride || hasUpperMidOrHighNr) nrPlusBrand else "5G"
+        }
+
+        return when (mode) {
+            ServingRadioMode.LTE_5GE -> "5GE"
+            ServingRadioMode.LTE_CA -> if (overrideNetworkType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA) "LTE+" else "LTE"
+            ServingRadioMode.LTE -> "LTE"
+            ServingRadioMode.LEGACY -> when (dataNetworkType) {
+                android.telephony.TelephonyManager.NETWORK_TYPE_EDGE,
+                android.telephony.TelephonyManager.NETWORK_TYPE_GPRS,
+                android.telephony.TelephonyManager.NETWORK_TYPE_GSM -> "GSM / EDGE"
+                else -> "WCDMA / HSPA+"
+            }
             else -> "Idle / Standby"
+        }
+    }
+
+    /**
+     * Backwards-compatible technical radio mode string (`5G SA`, `5G NSA`, `LTE*`, `LTE`).
+     */
+    internal fun resolveSimDataRatLabel(
+        dataNetworkType: Int,
+        serviceStateText: String?,
+        observations: List<RawCellObservation>,
+        nrAllowedByOs: Boolean = true,
+        overrideNetworkType: Int = TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE,
+        extractedNrState: Int? = null,
+        hasActiveNrPhysChannel: Boolean = false
+    ): String {
+        if (dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_IWLAN) {
+            return "Wi-Fi Calling (IWLAN)"
+        }
+        return when (
+            resolveServingRadioMode(
+                dataNetworkType = dataNetworkType,
+                serviceStateText = serviceStateText,
+                observations = observations,
+                nrAllowedByOs = nrAllowedByOs,
+                overrideNetworkType = overrideNetworkType,
+                extractedNrState = extractedNrState,
+                hasActiveNrPhysChannel = hasActiveNrPhysChannel
+            )
+        ) {
+            ServingRadioMode.NR_SA -> "5G SA"
+            ServingRadioMode.NR_NSA -> "5G NSA"
+            ServingRadioMode.LTE_STAR -> "LTE*"
+            ServingRadioMode.LTE_5GE, ServingRadioMode.LTE_CA, ServingRadioMode.LTE -> "LTE"
+            ServingRadioMode.LEGACY -> if (
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_EDGE ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GPRS ||
+                dataNetworkType == android.telephony.TelephonyManager.NETWORK_TYPE_GSM
+            ) "GSM / EDGE" else "WCDMA / HSPA+"
+            ServingRadioMode.IDLE -> "Idle / Standby"
         }
     }
 

@@ -19,8 +19,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.purerfscanner.model.ConnectionRole
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
+import com.example.purerfscanner.model.ServingRadioMode
 import com.example.purerfscanner.rf.PlmnRegistry
 import com.example.purerfscanner.rf.SpectrumMath
 
@@ -29,6 +31,27 @@ internal fun buildTelemetryRows(cell: ResolvedAntennaCell): List<Pair<String, St
     val inf = cell.inference
     val simTag = if (cell.alsoSeenOnSlots.size > 1) "SIM 1+2" else "SIM ${raw.simSlotIndex + 1}"
     add("SIM / Role" to "$simTag · ${raw.connectionRole.label}")
+    val radioModeText = if (raw.isServingOrRegistered) {
+        when (raw.servingRadioMode) {
+            ServingRadioMode.NR_SA ->
+                if (raw.connectionRole == ConnectionRole.PRIMARY_SERVING) "5G SA" else "5G SA (NR-CA)"
+            ServingRadioMode.NR_NSA ->
+                if (raw.rat == RatType.LTE) "5G NSA (LTE Anchor)" else "5G NSA (NR Carrier)"
+            ServingRadioMode.LTE_STAR -> "LTE* (5G ULI · No NR)"
+            ServingRadioMode.LTE_5GE -> "LTE (5GE Branding)"
+            ServingRadioMode.LTE_CA -> "LTE-CA"
+            ServingRadioMode.LTE -> "LTE"
+            ServingRadioMode.LEGACY -> raw.rat.label
+            ServingRadioMode.IDLE, null -> when {
+                raw.has5gUliWithoutNr -> "LTE* (5G ULI · No NR)"
+                raw.rat == RatType.NR -> "5G SA"
+                else -> raw.rat.label
+            }
+        }
+    } else {
+        raw.rat.label
+    }
+    add("Radio Mode" to radioModeText)
     inf.spectrum?.downlinkMhz?.let { add("Downlink" to "${SpectrumMath.formatMhz(it)} MHz") }
     raw.arfcn?.let { add(raw.rat.channelLabel to it.toString()) }
     raw.pciOrCode?.let { add(raw.rat.codeLabel to it.toString()) }
@@ -55,9 +78,6 @@ internal fun buildTelemetryRows(cell: ResolvedAntennaCell): List<Pair<String, St
     }
     raw.timingAdvance?.let { ta ->
         add("Timing Adv" to "$ta (~${(ta * 78.12).toInt()}m)")
-    }
-    if (raw.has5gUliWithoutNr) {
-        add("5G ULI" to "SIB2 Idle (No NR)")
     }
     if (raw.isNtnSatellite) {
         add("NTN Tech" to (raw.ntRadioTechnology?.displayLabel ?: "Unknown NTN"))

@@ -30,9 +30,14 @@ internal object RfReportFormatter {
                 val ntnTag = if (sub.isUsingNonTerrestrialNetwork) " [NTN]" else ""
                 val netLabel = sub.networkPlmn?.let(PlmnRegistry::formatWithOwner) ?: "—"
                 val simLabel = sub.simPlmn?.let(PlmnRegistry::formatWithOwner) ?: "—"
+                val modeSuffix = if (sub.actualRadioMode.shortCode != sub.dataRatLabel) {
+                    " (${sub.actualRadioMode.shortCode})"
+                } else {
+                    ""
+                }
                 appendLine(
                     "SIM ${sub.simSlotIndex + 1} (sub=${sub.subscriptionId}): ${sub.networkOperatorName} " +
-                        "[net=$netLabel / sim=$simLabel] ${sub.dataRatLabel}$ntnTag " +
+                        "[net=$netLabel / sim=$simLabel] ${sub.dataRatLabel}$modeSuffix$ntnTag " +
                         "[${sub.selectionState.shortLabel}] ${sub.servingCount}S/${sub.neighborCount}N"
                 )
             }

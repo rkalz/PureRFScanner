@@ -274,7 +274,9 @@ class PureRfInferenceEngine {
             val bestPrimary = PlmnRegistry.normalize(best.primaryPlmn)
             result += best.copy(
                 additionalPlmns = allPlmns.filter { it != bestPrimary },
-                has5gUliWithoutNr = best.has5gUliWithoutNr || twins.any { it.has5gUliWithoutNr }
+                has5gUliWithoutNr = best.has5gUliWithoutNr || twins.any { it.has5gUliWithoutNr },
+                servingBrandingLabel = best.servingBrandingLabel ?: twins.firstNotNullOfOrNull { it.servingBrandingLabel },
+                servingRadioMode = best.servingRadioMode ?: twins.firstNotNullOfOrNull { it.servingRadioMode }
             )
         }
         return result

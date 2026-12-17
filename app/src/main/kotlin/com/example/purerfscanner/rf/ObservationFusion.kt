@@ -15,8 +15,8 @@ import com.example.purerfscanner.shizuku.PhysicalChannelRecord
  *   and all Shizuku RIL discoveries.
  * - Preserves all SIB1 `additionalPlmns` (including MVNO / MOCN broadcasts) decoded by RIL even
  *   when live `getAllCellInfo()` already reported the primary PLMN on that sector.
- * - Allows SIB1-decoded Shizuku RIL cells to supersede unlabelled modem entries on the same
- *   `(simSlotIndex, rat, arfcn, pci)` (preventing `n2` vs `n25` duplicates).
+ * - Allows SIB1-decoded Shizuku RIL cells to supersede unlabelled modem neighbor entries on the
+ *   same `(simSlotIndex, rat, arfcn, pci)` while never dropping live serving cells.
  */
 object ObservationFusion {
 
@@ -65,7 +65,6 @@ object ObservationFusion {
             obs.isServingOrRegistered || inferRawGroup(obs) !in connectedGroups
         }
 
-        // Collect all additional SIB1 PLMNs (including MVNO / MOCN broadcasts) across Live + RIL per sector
         val mergedExtraPlmnsByExact = HashMap<PlmnSimSectorKey, LinkedHashSet<String>>()
         for (obs in filteredLive + ratFilteredRil) {
             val key = obs.simSectorKey ?: continue
@@ -127,7 +126,9 @@ object ObservationFusion {
             .toHashSet()
 
         val dedupedLive = filteredLive
-            .filter { obs -> obs.primaryPlmn != null || obs.simSectorKey !in rilSectorsWithPlmn }
+            .filter { obs ->
+                obs.isServingOrRegistered || obs.primaryPlmn != null || obs.simSectorKey !in rilSectorsWithPlmn
+            }
             .map(::enrichExtraPlmns)
 
         val representedPlmns = (dedupedLive + uniqueRil)

@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.purerfscanner.model.RatType
 import com.example.purerfscanner.model.ResolvedAntennaCell
+import com.example.purerfscanner.model.ServingRadioMode
 import com.example.purerfscanner.rf.SpectrumMath
 
 @Composable
@@ -143,10 +144,12 @@ internal fun AntennaTelemetryRow(
         bandNumber = spec?.bandNumber,
         downlinkMhz = spec?.downlinkMhz
     )
-    val ratDisplayLabel = if (raw.has5gUliWithoutNr && raw.rat == RatType.LTE) {
-        "${baseRatLabel}*"
-    } else {
-        baseRatLabel
+    // Match status-bar branding on serving bars (e.g. "5G" / "5GUC" / "5G+" / "5GUW" / "5GE")
+    // while expanded details specify the underlying radio mode (5G SA, 5G NSA, or LTE*).
+    val ratDisplayLabel = when {
+        isServing && raw.rat == RatType.LTE && !raw.servingBrandingLabel.isNullOrBlank() -> raw.servingBrandingLabel
+        isPrimary && !raw.servingBrandingLabel.isNullOrBlank() -> raw.servingBrandingLabel
+        else -> baseRatLabel
     }
     val bandTier = SpectrumMath.bandTierLabel(spec?.bandNumber, spec?.downlinkMhz)
     val bandTierColor = when (bandTier) {
@@ -274,10 +277,17 @@ internal fun AntennaTelemetryRow(
                 fontSize = 11.sp,
                 lineHeight = 15.sp
             )
-            if (raw.has5gUliWithoutNr) {
+            val modeCallout = when {
+                raw.servingRadioMode == ServingRadioMode.LTE_STAR || raw.has5gUliWithoutNr ->
+                    "LTE*: Status bar shows $ratDisplayLabel branding via SIB2 upperLayerIndication, with no connected 5G NR carrier."
+                raw.servingRadioMode == ServingRadioMode.NR_NSA && raw.rat == RatType.LTE ->
+                    "5G NSA: Non-standalone EN-DC connection anchored on this LTE carrier with active 5G NR data."
+                else -> null
+            }
+            if (modeCallout != null) {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "* 5G ULI: SIB2 upperLayerIndication active (status-bar 5G icon with no connected NR carrier).",
+                    text = modeCallout,
                     color = RfColors.AccentSky,
                     fontSize = 11.sp,
                     lineHeight = 15.sp

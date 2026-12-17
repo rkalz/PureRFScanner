@@ -21,6 +21,17 @@ enum class ConnectionRole(val label: String) {
         get() = this != NEIGHBOR
 }
 
+enum class ServingRadioMode(val shortCode: String) {
+    NR_SA("5G SA"),
+    NR_NSA("5G NSA"),
+    LTE_STAR("LTE*"),
+    LTE_5GE("LTE"),
+    LTE_CA("LTE-CA"),
+    LTE("LTE"),
+    LEGACY("2G/3G"),
+    IDLE("Idle")
+}
+
 enum class AndroidNtRadioTechnology(
     val code: Int,
     val constantName: String,
@@ -125,6 +136,7 @@ data class SimSubscriptionSnapshot(
     val neighborCount: Int = 0,
     val isUsingNonTerrestrialNetwork: Boolean = false,
     val has5gUliWithoutNr: Boolean = false,
+    val actualRadioMode: ServingRadioMode = ServingRadioMode.LTE,
     val allowedRats: Set<RatType> = RatType.entries.toSet()
 )
 
@@ -159,7 +171,9 @@ data class RawCellObservation(
     val isNtnSatellite: Boolean = false,
     val serviceStateNtnActive: Boolean = false,
     val ntRadioTechnology: AndroidNtRadioTechnology? = null,
-    val has5gUliWithoutNr: Boolean = false
+    val has5gUliWithoutNr: Boolean = false,
+    val servingBrandingLabel: String? = null,
+    val servingRadioMode: ServingRadioMode? = null
 ) {
     val isServingOrRegistered: Boolean
         get() = connectionRole.isServing || isRegistered

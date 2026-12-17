@@ -1,6 +1,12 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.2`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.3`), why each occurred, and how it was resolved.
+
+---
+
+### 0. Status-Bar Branding Match on Bars + `5G SA` / `5G NSA` / `LTE*` in Expanded Details (`v2.9.3`)
+- **Symptom:** On retail Android 13–17 `user` builds (`Build.IS_DEBUGGABLE == false`), `NetworkRegistrationInfo.toString()` redacts `mNrState` to `nrState=****`, so `LTE*` missed while SystemUI displayed `5G` over a lone `LTE B66` anchor—and showing `LTE*` on the surface bar diverged from the phone's status-bar branding.
+- **Fix:** Registered per-subscription `TelephonyCallback.DisplayInfoListener` trackers in `DualSimCellScanner` (`TelephonyDisplayInfo.getOverrideNetworkType()`) and split surface branding (`resolveCarrierBrandingLabel` -> `5GUC`, `5GUW`, `5G+`, `5G`, `5GE`, `LTE+`, `LTE`) from underlying radio architecture (`resolveServingRadioMode` -> `5G SA`, `5G NSA`, `LTE*`, `LTE`). SIM cards and primary/serving band bars now match the phone's status-bar branding, while expanded cell details include a dedicated **`RADIO MODE`** row (`5G SA`, `5G NSA (LTE Anchor)` / `5G NSA (NR Carrier)`, `LTE* (5G ULI · No NR)`, `LTE (5GE Branding)`, `LTE`) and explanatory callout.
 
 ---
 
