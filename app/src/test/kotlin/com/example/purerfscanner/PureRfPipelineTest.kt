@@ -370,7 +370,7 @@ class PureRfPipelineTest {
     @Test
     fun rilSweepCatalogAndIpcCodec_validateAllStagesAndWireRoundTrips() {
         val stages = RilSweepCatalog.stages
-        assertEquals(29, stages.size)
+        assertEquals(28, stages.size)
         assertEquals(RilPhase.entries.toSet(), stages.values.map { it.phase }.toSet())
         for (stage in stages.values) {
             stage.onCompleteId?.let { assertNotNull("Missing onComplete target $it", stages[it]) }
@@ -571,12 +571,14 @@ class PureRfPipelineTest {
         assertEquals(8, walkedLteStages.size)
         assertTrue(walkedLteStages.all { it.accessRat.ratType == RatType.LTE })
         assertTrue(walkedLteStages.any { it.id == "p1_lte_av_ch" && it.channels.containsAll(listOf(5230, 5330, 9820)) })
+        assertTrue(walkedLteStages.any { it.id == "p1_lte_b66_ch" && it.bands == listOf(66) && it.channels.size == 19 })
+        assertTrue(walkedLteStages.any { it.id == "p1_lte_b12_ch" && it.bands == listOf(12) && it.channels.size == 6 })
         assertEquals("p2_starlink_b25_full", RilSweepCatalog.nextEnabledStage("p2_starlink_b25_full", lteAllowed)?.id)
         assertFalse(RilPhase.NR_SUB3.isEnabledFor(lteAllowed))
         assertFalse(RilPhase.NR_CBAND.isEnabledFor(lteAllowed))
         assertTrue(RilPhase.LTE_CORE.isEnabledFor(lteAllowed))
 
-        // Walking the happy-path spine in NR-only mode visits all 9 primary NGRAN stages and 0 EUTRAN stages
+        // Walking the happy-path spine in NR-only mode visits all 8 primary NGRAN stages (no duplicate n78 pass)
         val nrOnly = setOf(RatType.NR)
         val walkedNrStages = mutableListOf<com.example.purerfscanner.shizuku.RilStage>()
         var nrCurr = RilSweepCatalog.firstEnabledStage(nrOnly)
@@ -584,7 +586,7 @@ class PureRfPipelineTest {
             walkedNrStages += nrCurr
             nrCurr = RilSweepCatalog.nextEnabledStage(nrCurr.onCompleteId, nrOnly)
         }
-        assertEquals(9, walkedNrStages.size)
+        assertEquals(8, walkedNrStages.size)
         assertTrue(walkedNrStages.all { it.accessRat.ratType == RatType.NR })
 
         // RilIpcCodec round-trip for stageRemainingSeconds and allowedRatsBySub
@@ -905,5 +907,28 @@ class PureRfPipelineTest {
         ).single()
         assertEquals(-129, nullDbmGroup.cells.first().raw.primaryDbm)
         assertEquals(null, nullDbmGroup.cells.last().raw.primaryDbm)
+
+        // When Shizuku RIL is READY, stale unlabelled getAllCellInfo() neighbors for unconnected carriers
+        // (e.g. cached Verizon n77 echoes after Clear or at t=0s of Scan All Now) are dropped completely
+        val staleBasebandVzwNeighbor = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.NEIGHBOR,
+            arfcn = 653952, pci = 774, dbm = -81, fromRil = false
+        )
+        val liveTmoPrimary = sampleObs(
+            slot = 0, rat = RatType.NR, role = ConnectionRole.PRIMARY_SERVING,
+            regNetPlmn = "310-260", mcc = "310", mnc = "260", arfcn = 507870, pci = 411, dbm = -75
+        )
+        val afterClearFused = ObservationFusion.fuseAndResolve(
+            subscriptions = listOf(SimSubscriptionSnapshot(3, 0, "T-Mobile", "310-240", "310-260", "T-Mobile", "5GUC")),
+            liveObservations = listOf(liveTmoPrimary, staleBasebandVzwNeighbor),
+            rilObservations = emptyList(),
+            operatorObservations = emptyList(),
+            physicalChannels = emptyList(),
+            engine = engine,
+            scannedAtEpochMs = 1_700_000_000_000L,
+            shizukuRilReady = true
+        )
+        assertEquals(1, afterClearFused.size)
+        assertEquals(507870, afterClearFused.single().raw.arfcn)
     }
 }

@@ -1,6 +1,18 @@
 # Development Notes — Issues, Root Causes & Fixes
 
-This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.4`), why each occurred, and how it was resolved.
+This document records the major RF, UI, lifecycle, and Shizuku RIL issues identified during development of **Pure-RF Infrastructure & Android NTN Scanner** (`v1.0` – `v2.9.5`), why each occurred, and how it was resolved.
+
+---
+
+### 0. `StepAdv` Result-Flush Harvesting, Single-Band `B66`/`B12` Split, Stale Neighbor Purge & Faster DAG (`v2.9.5`)
+- **Symptoms Observed in Field Traces (`Sweeps #1757 & #116`):**
+  1. Unlabelled `getAllCellInfo()` Verizon `n77`/`n5` neighbor echoes survived **Clear** and popped up immediately at `t = 0s` during Phase 1 `1 · NTN` via uncleared Tier-2 session channel cache entries (`Cached Channels: 32`).
+  2. `StepAdv[LTE_TMO_CH](7s)` logged `IgnMsg(what=1,id=3014!=act=-1)`, discarding the modem's final flushed `CALLBACK_SCAN_RESULTS` bundle triggered by `stopNetworkScan()`.
+  3. Multi-band `LTE_AWS_CH` (`B66,12`) and overlapping `LTE_AWS12` (`B66,4,12`) both short-circuited in `~350ms` with `0` cells while camped on 5G SA, and `NR_CBRS` (`n48,n78` `12s`, already covered inside `n77` `3300–4200 MHz`) + `LTE_USX` (`B26/29/7/38`) pushed total sweep time to `119s`.
+- **Fixes:**
+  - **Session Cache Reset & Shizuku Neighbor Gating (`PureRfViewModel`, `ObservationFusion`):** Both **Clear** and **Scan All Now** now flush `inferenceEngine.clearSessionCache()`, and when Shizuku RIL is `READY`, `ObservationFusion` restricts live `getAllCellInfo()` strictly to active **serving** cells across all carriers so neighbor towers only appear when freshly discovered by RIL.
+  - **Late-Flush Callback Harvesting (`RilSweepRunner`):** Tracked `generationScanStages` (`scanId -> RilStage`) for the active `sweepGeneration` so `what=1`/`what=4` cell payloads flushed after `StepAdv` calls `stopNetworkScan()` are harvested (`FlushCb1[...]`) while still ignoring late `what=2`/`what=3` completion events.
+  - **Single-Band `B66` + `B12` Channel Stages & Leaner 28-Stage DAG (`ril_stages.tsv`):** Split `p1_lte_aws_ch` into single-band `p1_lte_b66_ch` (`7s`, 19 ch `66486..67086`, `B66`-only fallback) and `p1_lte_b12_ch` (`5s`, 6 ch `5035..5145`, `B12`-only fallback), removed the duplicate `n48,n78` pass (keeping `n48` strictly as `onErrorId` fallback for `n77`), and trimmed ~30s of redundant re-sweeps.
 
 ---
 

@@ -11,8 +11,10 @@ import com.example.purerfscanner.shizuku.PhysicalChannelRecord
 /**
  * Pure fusion pipeline merging live `TelephonyManager` observations with Shizuku RIL discoveries.
  *
- * - Filters stale non-RIL neighbor clutter on connected carriers while keeping live serving cells
- *   and all Shizuku RIL discoveries.
+ * - When `shizukuRilReady` is `true`, restricts `getAllCellInfo()` strictly to active **serving**
+ *   cells across all carriers so stale baseband-cached neighbors never survive **Clear** or appear
+ *   at `t = 0s` during Phase 1 NTN (falling back to unconnected `getAllCellInfo()` neighbors only
+ *   when Shizuku is unavailable/unauthorized).
  * - Deduplicates RIL discoveries against live cells by physical `(SectorKey, PLMN)` across all SIM
  *   slots so running RIL on SIM 1 never duplicates SIM 2's live serving cell, while merging all
  *   RIL-decoded SIB1 `additionalPlmns` onto the surviving cell.
@@ -38,7 +40,8 @@ object ObservationFusion {
         physicalChannels: List<PhysicalChannelRecord>,
         engine: PureRfInferenceEngine,
         scannedAtEpochMs: Long,
-        allowedRatsBySub: Map<Int, Set<RatType>> = emptyMap()
+        allowedRatsBySub: Map<Int, Set<RatType>> = emptyMap(),
+        shizukuRilReady: Boolean = false
     ): List<ResolvedAntennaCell> {
         val subAllowedBySubId = subscriptions.associate { it.subscriptionId to it.allowedRats }
         val subAllowedBySlot = subscriptions.associate { it.simSlotIndex to it.allowedRats }
@@ -62,11 +65,14 @@ object ObservationFusion {
 
         val connectedGroups = detectConnectedGroups(subscriptions, ratFilteredLive)
 
-        val filteredLive = ratFilteredLive.filter { obs ->
-            obs.isServingOrRegistered || inferRawGroup(obs) !in connectedGroups
+        val filteredLive = if (shizukuRilReady) {
+            ratFilteredLive.filter { it.isServingOrRegistered }
+        } else {
+            ratFilteredLive.filter { obs ->
+                obs.isServingOrRegistered || inferRawGroup(obs) !in connectedGroups
+            }
         }
 
-        // Collect all additional SIB1 PLMNs across Live + RIL per physical sector (across both SIM slots)
         val mergedExtraPlmnsBySector = HashMap<PlmnSectorKey, LinkedHashSet<String>>()
         for (obs in filteredLive + ratFilteredRil) {
             val sector = obs.sectorKey ?: continue
@@ -149,10 +155,9 @@ object ObservationFusion {
         val resolved = engine.processScanBatch(combined, scannedAtEpochMs).filter { cell ->
             cell.raw.isFromShizukuRilScan ||
                 cell.raw.isServingOrRegistered ||
-                cell.inference.primaryGroup !in connectedGroups
+                (!shizukuRilReady && cell.inference.primaryGroup !in connectedGroups)
         }
 
-        // Drop bandless PLMN-only stubs (arfcn == null) when that carrier group already has real frequency-resolved cells
         val groupsWithResolvedChannels = resolved
             .filter { it.raw.arfcn != null && it.inference.primaryGroup.isConcreteOperator }
             .map { it.inference.primaryGroup }

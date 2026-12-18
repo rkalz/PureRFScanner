@@ -200,7 +200,8 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
         manualScanJob?.cancel()
         sweepMonitorJob?.cancel()
         manualBackgroundEligible = isAppInForeground && !_uiState.value.continuousScanEnabled
-        _uiState.update { it.copy(isScanning = true, allCells = emptyList()) }
+        inferenceEngine.clearSessionCache()
+        _uiState.update { it.copy(isScanning = true, allCells = emptyList(), cacheEntries = emptyList()) }
 
         manualScanJob = viewModelScope.launch(Dispatchers.IO) {
             if (shizukuController.state.value.state == ShizukuConnectionState.READY) {
@@ -309,7 +310,8 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
     private suspend fun executeLiveSnapshot(blockingModemWait: Boolean) = withContext(Dispatchers.IO) {
         try {
             val live = scanner.scanAllSubscriptions(blockingModemWait = blockingModemWait)
-            val bundle = if (shizukuController.state.value.state == ShizukuConnectionState.READY) {
+            val shizukuReady = shizukuController.state.value.state == ShizukuConnectionState.READY
+            val bundle = if (shizukuReady) {
                 shizukuController.pollPrivilegedTelemetry()
             } else {
                 PrivilegedTelemetryBundle(emptyList(), "", emptyList())
@@ -378,7 +380,8 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
                 physicalChannels = bundle.physicalChannels,
                 engine = inferenceEngine,
                 scannedAtEpochMs = live.scannedAtEpochMs,
-                allowedRatsBySub = bundle.allowedRatsBySub
+                allowedRatsBySub = bundle.allowedRatsBySub,
+                shizukuRilReady = shizukuReady
             )
 
             val formattedTime = Instant.ofEpochMilli(live.scannedAtEpochMs)
@@ -437,6 +440,7 @@ class PureRfViewModel(application: Application) : AndroidViewModel(application) 
 
     fun clearShizukuRilSweep() {
         viewModelScope.launch(Dispatchers.IO) {
+            inferenceEngine.clearSessionCache()
             shizukuController.clearDiscoveredRilCells()
             executeLiveSnapshot(blockingModemWait = false)
         }

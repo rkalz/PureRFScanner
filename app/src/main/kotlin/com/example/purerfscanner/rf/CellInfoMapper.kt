@@ -102,10 +102,6 @@ object CellInfoMapper {
         for (nri in regList) {
             val state = runCatching {
                 nri.javaClass.getMethod("getNrState").invoke(nri) as? Int
-            }.getOrNull() ?: runCatching {
-                val f = nri.javaClass.getDeclaredField("mNrState")
-                f.isAccessible = true
-                f.getInt(nri)
             }.getOrNull()
             if (state != null && state > (best ?: -1)) {
                 best = state

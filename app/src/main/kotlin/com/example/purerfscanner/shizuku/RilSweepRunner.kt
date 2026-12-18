@@ -18,7 +18,8 @@ import java.util.concurrent.Executors
 
 /**
  * Stateful 5-phase `ITelephony.requestNetworkScan` DAG execution engine running on a dedicated `HandlerThread`.
- * Automatically skips stages whose RAT is disabled by the OS Preferred Network Type and tracks per-stage countdown deadlines.
+ * Automatically skips stages whose RAT is disabled by the OS Preferred Network Type, tracks per-stage countdown
+ * deadlines, and harvests late-flushed `CALLBACK_SCAN_RESULTS` payloads triggered when `StepAdv` calls `stopNetworkScan`.
  */
 internal class RilSweepRunner {
 
@@ -63,6 +64,7 @@ internal class RilSweepRunner {
 
     private val discoveredCells = ConcurrentHashMap<String, CellInfo>()
     private val discoveredOperators = ConcurrentHashMap<String, String>()
+    private val generationScanStages = ConcurrentHashMap<Int, RilStage>()
     private val rilTraceLog = CopyOnWriteArrayList<String>()
 
     private val scanMessenger: Messenger = Messenger(
@@ -75,6 +77,7 @@ internal class RilSweepRunner {
         stopActiveHardwareScanOnly()
         val gen = ++sweepGeneration
         continuousMode = continuous
+        generationScanStages.clear()
         rilTraceLog.clear()
         modemBusyRetryStageId = ""
         syncPlmnFallbackRunning = false
@@ -92,7 +95,6 @@ internal class RilSweepRunner {
         val allowedRats = bySub[resolvedSubId] ?: PreferredNetworkFilter.ALL_RATS
         activeAllowedRats = allowedRats
 
-        // Drop any cached RIL cells from RATs now disabled by the OS Preferred Network Type
         pruneDisabledRatCells(allowedRats)
 
         val entry = RilSweepCatalog.firstEnabledStage(allowedRats)
@@ -121,6 +123,7 @@ internal class RilSweepRunner {
 
     fun stop() {
         sweepGeneration++
+        generationScanStages.clear()
         continuousMode = false
         if (scanActive && sweepStartedAtMs > 0L) lastCompletedElapsedSec = currentElapsedSeconds()
         stopActiveHardwareScanOnly()
@@ -136,6 +139,7 @@ internal class RilSweepRunner {
     fun clearDiscovered() {
         discoveredCells.clear()
         discoveredOperators.clear()
+        if (!scanActive) generationScanStages.clear()
         rilTraceLog.clear()
         if (!scanActive && !syncPlmnFallbackRunning) {
             lastCompletedElapsedSec = 0
@@ -238,7 +242,19 @@ internal class RilSweepRunner {
     private fun handleTelephonyScanMessage(msg: Message) {
         val gen = sweepGeneration
         val scanId = msg.arg2
-        if (activeScanId == INVALID_SCAN_ID || scanId != activeScanId) {
+        val isCurrentActive = activeScanId != INVALID_SCAN_ID && scanId == activeScanId
+        if (!isCurrentActive) {
+            val lateStage = generationScanStages[scanId]
+            if (lateStage != null &&
+                (msg.what == CALLBACK_SCAN_RESULTS || msg.what == CALLBACK_RESTRICTED_SCAN_RESULTS)
+            ) {
+                val cells = TelephonyBinderBridge.extractCellsFromMessage(msg) {
+                    appendTrace("BundleErr:${it.javaClass.simpleName}")
+                }
+                for (c in cells) discoveredCells[TelephonyBinderBridge.cellKey(c)] = c
+                appendTrace("FlushCb${msg.what}[${lateStage.shortTag}](+${cells.size},tot=${totalDiscoveredCount()})")
+                return
+            }
             appendTrace("IgnMsg(what=${msg.what},id=$scanId!=act=$activeScanId)")
             return
         }
@@ -337,6 +353,7 @@ internal class RilSweepRunner {
                 return
             }
             activeScanId = scanId
+            generationScanStages[scanId] = stage
             appendTrace("Run[${stage.shortTag}](id=$scanId)")
 
             if (stage.dwellSec in 4..90) {
